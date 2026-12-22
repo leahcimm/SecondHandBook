@@ -76,6 +76,7 @@
                         ${row('書況補充', `<span class="condition">${escapeHtml(book.condition || '沒有補充說明')}</span>`)}
                         ${row('交付方式', escapeHtml(deliveryText(book)))}
                         ${row('賣家', escapeHtml(book.sellerName || '沒有提供'))}
+                        ${row('賣家評價', '<span class="text-muted">載入中…</span>', 'sellerRating')}
                         ${row('聯絡方式', contactHtml(), 'sellerContact')}
                         ${row('刊登時間', escapeHtml(formatTime(book.createdAt)))}
                     </dl>
@@ -83,6 +84,20 @@
                     <div id="cartArea">${cartButton(book)}</div>
                 </div>
             </div>`;
+    }
+
+    // 賣家的評價統計（T23）。拿不到時只影響這一格，書籍資料照常顯示
+    async function loadSellerRating() {
+        const cell = document.getElementById('sellerRating');
+        try {
+            const rating = await api(`/api/books/${encodeURIComponent(bookId)}/seller-rating`);
+            cell.innerHTML = rating.count === 0
+                ? '<span class="text-muted">尚無評價</span>'
+                : `<i class="fas fa-star text-warning"></i> <strong>${rating.average.toFixed(1)}</strong>／5
+                   （${rating.count} 則評價）・書況相符 ${rating.conditionMatchedPercent}%`;
+        } catch (error) {
+            cell.innerHTML = '<span class="text-muted">目前無法載入</span>';
+        }
     }
 
     async function loadSimilarBooks() {
@@ -115,7 +130,7 @@
             if (!bookId) throw new Error('找不到這本書');
             book = await api('/api/books/' + encodeURIComponent(bookId));
             renderBook();
-            await loadSimilarBooks();
+            await Promise.all([loadSellerRating(), loadSimilarBooks()]);
         } catch (error) {
             document.getElementById('bookDetail').innerHTML =
                 `<div class="alert alert-warning" id="loadError">無法顯示這本書：${escapeHtml(error.message)}。它可能已經下架，或正在等待審核。</div>`;

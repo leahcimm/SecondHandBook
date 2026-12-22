@@ -59,6 +59,47 @@
     </div>
 </div>
 
+<!-- T23 評價賣家視窗 -->
+<div class="modal fade" id="reviewModal" tabindex="-1" aria-labelledby="reviewTitle" aria-hidden="true">
+    <div class="modal-dialog">
+        <form class="modal-content" id="reviewForm" novalidate>
+            <div class="modal-header">
+                <div>
+                    <h2 class="modal-title h5" id="reviewTitle"></h2>
+                    <div class="small text-muted" id="reviewOrder"></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+            </div>
+            <div class="modal-body">
+                <fieldset class="mb-3">
+                    <legend class="h6">分數（1 最差，5 最好）</legend>
+                    <div id="reviewRatings"></div>
+                </fieldset>
+                <fieldset class="mb-3">
+                    <legend class="h6">書況和賣家的描述相符嗎？</legend>
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="conditionMatched" id="matchedYes" value="true">
+                        <label class="form-check-label" for="matchedYes">相符</label>
+                    </div>
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="conditionMatched" id="matchedNo" value="false">
+                        <label class="form-check-label" for="matchedNo">不相符</label>
+                    </div>
+                    <div class="form-text" id="reviewManyBooks">這筆訂單有多本書，只要有一本不相符就請選「不相符」。</div>
+                </fieldset>
+                <label class="h6" for="reviewComment">留言（選填）</label>
+                <textarea class="form-control" id="reviewComment" name="comment" rows="3" maxlength="200"></textarea>
+                <div class="form-text">最多 200 字，只有你和賣家看得到。分數和書況是否相符會算進賣家的公開統計。</div>
+                <div class="small text-danger mt-2" id="reviewError" role="alert"></div>
+            </div>
+            <div class="modal-footer justify-content-between">
+                <span class="small text-muted">送出後不能修改</span>
+                <button type="submit" class="btn btn-primary btn-sm" id="reviewSend">送出評價</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="js/common.js"></script>
 <script>
@@ -87,7 +128,10 @@
         if (order.status === '待賣家回覆' || order.status === '待交付') {
             buttons.push(['cancel', 'btn-outline-secondary', 'fa-ban', '取消訂單']);
         }
-        return buttons.map(([action, style, icon, label]) =>
+        const reviewButton = role === 'buyer' && order.status === '已完成' && !order.review
+            ? `<button class="btn btn-success btn-sm open-review" data-id="${escapeHtml(order.id)}">
+                <i class="fas fa-star"></i> 評價賣家</button>` : '';
+        return reviewButton + buttons.map(([action, style, icon, label]) =>
             `<button class="btn ${style} btn-sm order-action" data-action="${action}" data-id="${escapeHtml(order.id)}">
                 <i class="fas ${icon}"></i> ${label}</button>`).join(' ');
     }
@@ -99,9 +143,26 @@
             return `<div class="alert alert-secondary py-2 mb-2 reject-reason"><i class="fas fa-info-circle"></i> 拒絕原因：${escapeHtml(reason)}</div>`;
         }
         if (order.status === '待交付') {
-            return `<div class="small text-muted mb-2">賣家已接受，書已為你保留。${role === 'buyer' ? '拿到書後請按「確認收到」。' : '交付後請等買家確認收到。'}</div>`;
+            return overdueNote(order) + `<div class="small text-muted mb-2">賣家已接受，書已為你保留。${role === 'buyer' ? '拿到書後請按「確認收到」。' : '交付後請等買家確認收到。'}</div>`;
         }
-        return '';
+        return order.review ? reviewHtml(order.review) : '';
+    }
+
+    // 待交付超過 7 天的提醒（T23）；要不要提醒由後端計算
+    function overdueNote(order) {
+        if (!order.overdue) return '';
+        const text = role === 'buyer'
+            ? '賣家接受訂單已經超過 7 天。收到書了請按「確認收到」；還沒收到請傳訊息給賣家，或取消訂單。'
+            : '你接受訂單已經超過 7 天，買家還沒有確認收到。已經交付請提醒買家確認；還沒交付請傳訊息約時間，或取消訂單。';
+        return `<div class="alert alert-warning py-2 mb-2 overdue-note"><i class="fas fa-clock"></i> ${text}</div>`;
+    }
+
+    function reviewHtml(review) {
+        return `<div class="alert alert-light border py-2 mb-2 order-review">
+            <div>${role === 'buyer' ? '你的評價' : '買家評價'}：<i class="fas fa-star text-warning"></i>
+                <strong>${review.rating}</strong>／5・書況與描述${review.conditionMatched ? '相符' : '不相符'}</div>
+            ${review.comment ? `<div class="small" style="white-space: pre-wrap; overflow-wrap: anywhere;">${escapeHtml(review.comment)}</div>` : ''}
+        </div>`;
     }
 
     function renderOrders() {
@@ -179,6 +240,55 @@
             showAlert('message', 'danger', `${ACTION_TEXT[action]}失敗：${error.message}`);
         }
         loadOrders();
+    });
+
+    // ===== T23 評價賣家 =====
+    const reviewModal = new bootstrap.Modal('#reviewModal');
+    const reviewForm = document.getElementById('reviewForm');
+    let reviewOrderId = null;
+
+    document.getElementById('reviewRatings').innerHTML = [1, 2, 3, 4, 5].map(n => `
+        <div class="form-check form-check-inline">
+            <input class="form-check-input" type="radio" name="rating" id="rating${n}" value="${n}">
+            <label class="form-check-label" for="rating${n}">${n} 分</label>
+        </div>`).join('');
+
+    document.getElementById('orderList').addEventListener('click', function (e) {
+        const button = e.target.closest('.open-review');
+        const order = button && orders && orders.find(o => o.id === button.dataset.id);
+        if (!order) return;
+        reviewOrderId = order.id;
+        reviewForm.reset();
+        document.getElementById('reviewTitle').textContent = `評價賣家 ${order.sellerName}`;
+        document.getElementById('reviewOrder').textContent = order.items.map(item => `《${item.title}》`).join('、');
+        document.getElementById('reviewManyBooks').hidden = order.items.length < 2;
+        document.getElementById('reviewError').textContent = '';
+        reviewModal.show();
+    });
+
+    reviewForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        const orderId = reviewOrderId;
+        const data = new FormData(reviewForm);
+        const errorBox = document.getElementById('reviewError');
+        // 沒選的欄位送 null，由後端回覆要補什麼
+        const review = {
+            rating: data.has('rating') ? Number(data.get('rating')) : null,
+            conditionMatched: data.has('conditionMatched') ? data.get('conditionMatched') === 'true' : null,
+            comment: document.getElementById('reviewComment').value // FormData 會把換行變成兩個字元，字數會多算
+        };
+        const send = document.getElementById('reviewSend');
+        errorBox.textContent = '';
+        send.disabled = true;
+        try {
+            await api(`/api/orders/${encodeURIComponent(orderId)}/review`, { method: 'POST', body: JSON.stringify(review) });
+            showAlert('message', 'success', '已送出評價，謝謝你');
+            if (reviewOrderId === orderId) reviewModal.hide();
+            loadOrders();
+        } catch (error) {
+            if (reviewOrderId === orderId) errorBox.textContent = `無法送出：${error.message}`;
+        }
+        send.disabled = false;
     });
 
     // ===== US06 訂單對話 =====

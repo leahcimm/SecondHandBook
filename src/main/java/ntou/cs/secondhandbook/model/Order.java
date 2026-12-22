@@ -1,6 +1,7 @@
 package ntou.cs.secondhandbook.model;
 
 import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Transient;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.LocalDateTime;
@@ -37,6 +38,10 @@ public class Order {
     private int totalAmount;        // 書價合計 + shippingFee
     private String status;
     private String rejectReason;    // 自動拒絕時寫原因，例如「賣家已接受其他買家的訂單：《書名》」；手動拒絕是 null
+    private LocalDateTime acceptedAt; // 賣家接受的時間（T23）；還沒接受，或 T23 之前就接受的舊訂單是 null
+    private Review review;          // 買家的評價（T23）；還沒評價是 null
+    @Transient
+    private boolean overdue;        // 「待交付」超過 7 天（T23）。查詢時由 OrderService 計算，不存進資料庫
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -126,6 +131,30 @@ public class Order {
 
     public void setRejectReason(String rejectReason) {
         this.rejectReason = rejectReason;
+    }
+
+    public LocalDateTime getAcceptedAt() {
+        return acceptedAt;
+    }
+
+    public void setAcceptedAt(LocalDateTime acceptedAt) {
+        this.acceptedAt = acceptedAt;
+    }
+
+    public Review getReview() {
+        return review;
+    }
+
+    public void setReview(Review review) {
+        this.review = review;
+    }
+
+    public boolean isOverdue() {
+        return overdue;
+    }
+
+    public void setOverdue(boolean overdue) {
+        this.overdue = overdue;
     }
 
     public LocalDateTime getCreatedAt() {

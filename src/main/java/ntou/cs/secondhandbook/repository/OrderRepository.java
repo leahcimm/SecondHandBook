@@ -27,16 +27,26 @@ public interface OrderRepository extends MongoRepository<Order, String> {
 
     List<Order> findByStatusAndSellerId(String status, String sellerId);
 
+    // 某位賣家所有已經有評價的訂單，只取評價欄位（T23，算平均分數用）
+    @Query(value = "{ 'sellerId': ?0, 'review': { '$ne': null } }", fields = "{ 'review': 1 }")
+    List<Order> findReviewedBySellerId(String sellerId);
+
     // ===== 條件更新（T14）：訂單狀態還是 expected 才改，回傳改到幾筆（0 代表狀態已經被別人改掉） =====
 
     @Query("{ '_id': ?0, 'status': ?1 }")
     @Update("{ '$set': { 'status': ?2, 'updatedAt': ?3 } }")
     long changeStatusIf(String id, String expected, String next, LocalDateTime updatedAt);
 
-    // 接受訂單用：同時記下每本書被保留前的狀態，取消時才能還原
+    // 接受訂單用：同時記下接受時間（T23）和每本書被保留前的狀態，取消時才能還原
     @Query("{ '_id': ?0, 'status': ?1 }")
-    @Update("{ '$set': { 'status': ?2, 'items.$[].bookStatusBefore': ?3, 'updatedAt': ?4 } }")
-    long acceptIf(String id, String expected, String next, String bookStatusBefore, LocalDateTime updatedAt);
+    @Update("{ '$set': { 'status': ?2, 'items.$[].bookStatusBefore': ?3, 'acceptedAt': ?4, 'updatedAt': ?4 } }")
+    long acceptIf(String id, String expected, String next, String bookStatusBefore, LocalDateTime acceptedAt);
+
+    // 評價用（T23）：還沒有評價才寫入（review 不存在也符合 null）
+    @Query("{ '_id': ?0, 'status': ?1, 'review': null }")
+    @Update("{ '$set': { 'review.rating': ?2, 'review.conditionMatched': ?3, 'review.comment': ?4, 'review.createdAt': ?5 } }")
+    long addReviewIf(String id, String expected, int rating, boolean conditionMatched, String comment,
+                     LocalDateTime createdAt);
 
     // 自動拒絕用：同時寫上拒絕原因
     @Query("{ '_id': ?0, 'status': ?1 }")

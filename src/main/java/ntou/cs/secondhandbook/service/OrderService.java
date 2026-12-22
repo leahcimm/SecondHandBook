@@ -45,6 +45,9 @@ public class OrderService {
     // 讀到狀態之後、寫入之前，狀態被別人改掉時的訊息
     static final String ORDER_CHANGED_MESSAGE = "這筆訂單的狀態剛剛被更新，請重新整理後再試一次";
 
+    // 「待交付」超過這麼多天，就在訂單頁提醒買賣雙方（T23）
+    static final int OVERDUE_DAYS = 7;
+
     @Autowired
     private OrderRepository orderRepository;
 
@@ -156,11 +159,23 @@ public class OrderService {
     // ===== 查詢 =====
 
     public List<Order> findOrdersAsBuyer(LoginUser user) {
-        return orderRepository.findByBuyerIdOrderByCreatedAtDesc(user.id());
+        return markOverdue(orderRepository.findByBuyerIdOrderByCreatedAtDesc(user.id()));
     }
 
     public List<Order> findOrdersAsSeller(LoginUser user) {
-        return orderRepository.findBySellerIdOrderByCreatedAtDesc(user.id());
+        return markOverdue(orderRepository.findBySellerIdOrderByCreatedAtDesc(user.id()));
+    }
+
+    private static List<Order> markOverdue(List<Order> orders) {
+        LocalDateTime now = LocalDateTime.now();
+        orders.forEach(order -> order.setOverdue(isOverdue(order, now)));
+        return orders;
+    }
+
+    // 從賣家接受起算，剛好滿 7 天還不算。舊訂單沒有接受時間，不提醒
+    public static boolean isOverdue(Order order, LocalDateTime now) {
+        return Order.STATUS_TO_DELIVER.equals(order.getStatus()) && order.getAcceptedAt() != null
+                && order.getAcceptedAt().plusDays(OVERDUE_DAYS).isBefore(now);
     }
 
     // 只有這筆訂單的買家或賣家看得到
@@ -169,6 +184,7 @@ public class OrderService {
         if (!isBuyer(order, user) && !isSeller(order, user)) {
             throw new ForbiddenOperationException("你不是這筆訂單的買家或賣家");
         }
+        order.setOverdue(isOverdue(order, LocalDateTime.now()));
         return order;
     }
 
@@ -204,6 +220,7 @@ public class OrderService {
             }
             order.getItems().forEach(item -> item.setBookStatusBefore(Book.STATUS_ON_SALE));
             order.setStatus(Order.STATUS_TO_DELIVER);
+            order.setAcceptedAt(now);
             order.setUpdatedAt(now);
         } catch (RuntimeException e) {
             releaseBooks(reserved, e);
