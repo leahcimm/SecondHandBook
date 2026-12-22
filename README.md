@@ -22,7 +22,7 @@
 | 測試文件 0.6 | [HackMD](https://hackmd.io/CHR_FMERRZ-9vpbDO9jVRw) | `docs/iteration3/測試文件.md`、`測試文件.pdf` |
 | 使用者故事地圖 | [Miro](https://miro.com/app/board/uXjVEcYsoOo=/?share_link_id=915811621196) | `docs/lab1/`（Lab 1 版本） |
 | 專案看板 | [Trello](https://trello.com/b/hiVszH61) | — |
-| 影片 | [Iteration 1](https://youtu.be/OoV9Ew2TyBw)、[Iteration 2](https://youtu.be/p9iTYCeeC3M)、Iteration 3（網址待補） | — |
+| 影片 | [Iteration 1](https://youtu.be/OoV9Ew2TyBw)、[Iteration 2](https://youtu.be/p9iTYCeeC3M)、[Iteration 3](https://youtu.be/dFp1bVJ-kE0) | — |
 
 `docs/iteration1/`、`docs/iteration2/` 是前兩次繳交的存檔。環境安裝提示在 `docs/環境安裝.md`。
 
