@@ -75,6 +75,8 @@ async function renderNavbar() {
                     <span class="badge bg-danger" id="cartCount"></span></a>
                 <a class="btn btn-light btn-sm" href="orders.html"><i class="fas fa-receipt"></i> 我的訂單</a>
                 <a class="btn btn-light btn-sm" href="my-books.html"><i class="fas fa-book-open"></i> 我的刊登</a>
+                <a class="btn btn-light btn-sm" href="messages.html"><i class="fas fa-comments"></i> 交付訊息
+                <span class="badge bg-danger" id="nav-unread-badge" style="display:none;">0</span></a>
                 <span class="d-flex align-items-center gap-2" id="userArea"></span>
             </div>
         </div>`;
@@ -92,6 +94,7 @@ async function renderNavbar() {
             <a class="btn btn-warning btn-sm" href="${loginUrl()}" id="loginLink"><i class="fas fa-sign-in-alt"></i> 登入</a>
             <a class="btn btn-outline-light btn-sm" href="register.html" id="registerLink">註冊</a>`;
     }
+    refreshUnreadBadge();
     return currentUser;
 }
 
@@ -209,3 +212,37 @@ function showAlert(containerId, type, message) {
         `<div class="alert alert-${type} alert-dismissible fade show">${escapeHtml(message)}` +
         '<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
 }
+
+// 查詢目前登入者的未讀交付訊息數量，並更新頂端導覽列的紅點提示（US06）
+async function refreshUnreadBadge() {
+    const badge = document.getElementById('nav-unread-badge');
+    if (!badge) return;
+
+    // 優先使用專案登入者 currentUser.id；未登入則隱藏紅點、不呼叫 API
+    const userId = (currentUser && currentUser.id)
+        ? currentUser.id
+        : localStorage.getItem('currentUserId');
+    if (!userId) {
+        badge.style.display = 'none';
+        return;
+    }
+
+    try {
+        const res = await fetch('/api/messages/unread-count', {
+            headers: { 'X-User-Id': userId }
+        });
+        if (!res.ok) return;
+        const { unreadCount } = await res.json();
+        if (unreadCount > 0) {
+            badge.textContent = unreadCount;
+            badge.style.display = 'inline-block';
+        } else {
+            badge.style.display = 'none';
+        }
+    } catch (e) {
+        // 忽略輪詢網路錯誤
+    }
+}
+
+window.refreshUnreadBadge = refreshUnreadBadge;
+setInterval(refreshUnreadBadge, 10000); // 每 10 秒自動輪詢更新

@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>海大二手書交易平台｜協調交易交付</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css" rel="stylesheet">
+    <style>
+        .chat-messages {
+            height: 360px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding: 12px;
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 6px;
+        }
+        .msg-bubble {
+            max-width: 78%;
+            padding: 8px 12px;
+            border-radius: 10px;
+            word-break: break-word;
+            line-height: 1.45;
+        }
+        .msg-me {
+            align-self: flex-end;
+            background-color: #cfe2ff;
+            color: #084298;
+        }
+        .msg-peer {
+            align-self: flex-start;
+            background-color: #e9ecef;
+            color: #212529;
+        }
+        .msg-meta {
+            display: block;
+            font-size: 0.75rem;
+            color: #6c757d;
+            margin-top: 4px;
+        }
+    </style>
+</head>
+<body>
+<nav id="navbar"></nav>
+
+<div class="container pb-5" style="max-width: 760px;">
+    <div id="alertArea"></div>
+
+    <div class="card shadow-sm">
+        <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <i class="fas fa-comments text-primary"></i>
+                <strong class="ms-1">協調交易交付</strong>
+                <span class="badge bg-secondary ms-2" id="bindingLabel">ORDER / ORDER_001</span>
+                <span class="text-muted small ms-2" id="peerLabel"></span>
+            </div>
+
+            <!-- 保留測試用身分切換 -->
+            <div class="d-flex align-items-center gap-2">
+                <label for="userSelect" class="small text-muted mb-0">目前身分（測試用）：</label>
+                <select id="userSelect" class="form-select form-select-sm" style="width: auto;">
+                    <option value="BUYER_001">買家 (BUYER_001)</option>
+                    <option value="SELLER_001">賣家 (SELLER_001)</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="card-body">
+            <div id="chatMessages" class="chat-messages mb-3">
+                <div class="text-center text-muted my-auto">載入訊息中...</div>
+            </div>
+
+            <!-- 校內公共場所面交地點建議 -->
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <span class="small text-muted"><i class="fas fa-map-marker-alt"></i> 面交地點建議：</span>
+                <button type="button" class="btn btn-outline-primary btn-sm suggestion-btn"
+                        data-text="建議在「圖書館門口」面交，請問方便嗎？">圖書館門口</button>
+                <button type="button" class="btn btn-outline-primary btn-sm suggestion-btn"
+                        data-text="建議在「學生餐廳一樓」面交，請問方便嗎？">學生餐廳</button>
+                <button type="button" class="btn btn-outline-primary btn-sm suggestion-btn"
+                        data-text="建議在「學生活動中心大廳」面交，請問方便嗎？">活動中心</button>
+            </div>
+
+            <form id="chatForm" novalidate>
+                <div class="input-group">
+                    <input type="text" class="form-control" id="chatInput" maxlength="500"
+                           placeholder="輸入交付時間、地點與方式（必填，發送後不可修改或刪除）">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-paper-plane"></i> 傳送
+                    </button>
+                </div>
+                <div class="form-text text-muted mt-2">
+                    <i class="fas fa-info-circle"></i> 為確保交易紀錄完整，訊息發送後不可修改或刪除。
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="js/common.js"></script>
+<script>
+    const params = new URLSearchParams(window.location.search);
+    const refType = (params.get('refType') || 'ORDER').toUpperCase(); // ORDER 或 LISTING
+    const refId = params.get('refId') || 'ORDER_001';
+
+    const userSelect = document.getElementById('userSelect');
+    userSelect.value = localStorage.getItem('currentUserId') || 'BUYER_001';
+
+    function getActiveUserId() {
+        return userSelect.value;
+    }
+
+    function getPeerId() {
+        const fromUrl = params.get('peerId');
+        if (fromUrl && fromUrl !== getActiveUserId()) return fromUrl;
+        return getActiveUserId() === 'BUYER_001' ? 'SELLER_001' : 'BUYER_001';
+    }
+
+    function authHeaders() {
+        return {
+            'Content-Type': 'application/json',
+            'X-User-Id': getActiveUserId()
+        };
+    }
+
+    async function loadMessages() {
+        document.getElementById('bindingLabel').textContent = `${refType} / ${refId}`;
+        document.getElementById('peerLabel').textContent = `對象：${getPeerId()}`;
+
+        const box = document.getElementById('chatMessages');
+        try {
+            const res = await fetch(
+                `/api/messages?refType=${encodeURIComponent(refType)}&refId=${encodeURIComponent(refId)}`,
+                { headers: authHeaders() }
+            );
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.message || `載入失敗（HTTP ${res.status}）`);
+            }
+
+            const list = await res.json();
+            if (list.length === 0) {
+                box.innerHTML = '<div class="text-center text-muted my-auto">尚無訊息，請輸入交付時間、地點與方式。</div>';
+            } else {
+                const me = getActiveUserId();
+                box.innerHTML = list.map(m => {
+                    const isMe = m.senderId === me;
+                    return `
+                        <div class="msg-bubble ${isMe ? 'msg-me' : 'msg-peer'}">
+                            <div>${escapeHtml(m.content)}</div>
+                            <span class="msg-meta">${escapeHtml(m.senderId)}・${formatTime(m.createdAt)}</span>
+                        </div>`;
+                }).join('');
+                box.scrollTop = box.scrollHeight;
+            }
+
+            // 進入對話後標記對方訊息為已讀，並立即更新導覽列紅點
+            await fetch(
+                `/api/messages/read?refType=${encodeURIComponent(refType)}&refId=${encodeURIComponent(refId)}`,
+                { method: 'POST', headers: authHeaders() }
+            );
+            if (window.refreshUnreadBadge) {
+                await window.refreshUnreadBadge();
+            }
+        } catch (err) {
+            box.innerHTML = `<div class="alert alert-danger m-auto">${escapeHtml(err.message)}</div>`;
+        }
+    }
+
+    // 切換買家／賣家測試身分
+    userSelect.addEventListener('change', () => {
+        localStorage.setItem('currentUserId', getActiveUserId());
+        loadMessages();
+    });
+
+    // 面交地點快捷建議
+    document.querySelectorAll('.suggestion-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const input = document.getElementById('chatInput');
+            input.value = btn.dataset.text;
+            input.focus();
+        });
+    });
+
+    // 送出訊息（前端必填檢查 + 後端雙重驗證）
+    document.getElementById('chatForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const input = document.getElementById('chatInput');
+        const content = input.value.trim();
+
+        if (!content) {
+            showAlert('alertArea', 'danger', '訊息內容不可為空。');
+            return;
+        }
+
+        try {
+            const res = await fetch('/api/messages', {
+                method: 'POST',
+                headers: authHeaders(),
+                body: JSON.stringify({
+                    refType,
+                    refId,
+                    receiverId: getPeerId(),
+                    content
+                })
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.message || `傳送失敗（HTTP ${res.status}）`);
+            }
+            document.getElementById('alertArea').innerHTML = '';
+            input.value = '';
+            await loadMessages();
+        } catch (err) {
+            showAlert('alertArea', 'danger', err.message);
+        }
+    });
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        await renderNavbar();
+        await loadMessages();
+    });
+</script>
+</body>
+</html>
