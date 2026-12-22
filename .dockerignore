@@ -1,0 +1,18 @@
+# 只留下建置需要的檔案：pom.xml、src/main
+.git
+.github
+.gitignore
+.mvn
+mvnw
+mvnw.cmd
+.idea
+.vscode
+.DS_Store
+**/.DS_Store
+target
+upload
+docs
+src/test
+*.md
+.env
+.env.*
