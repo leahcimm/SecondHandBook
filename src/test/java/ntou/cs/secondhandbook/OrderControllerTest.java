@@ -1,5 +1,7 @@
 package ntou.cs.secondhandbook;
 
+import com.mongodb.MongoException;
+import jakarta.servlet.ServletException;
 import ntou.cs.secondhandbook.config.SecurityConfig;
 import ntou.cs.secondhandbook.controller.CurrentUser;
 import ntou.cs.secondhandbook.controller.OrderController;
@@ -15,12 +17,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.mongodb.UncategorizedMongoDbException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -110,6 +114,36 @@ class OrderControllerTest {
         mockMvc.perform(post("/api/orders/o1/accept").with(loggedIn(OTHER_SELLER)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value("只有這筆訂單的賣家可以接受訂單"));
+    }
+
+    @Test
+    void 接受時書已被別的訂單保留_回400與訊息() throws Exception {
+        when(orderService.accept(SELLER, "o1"))
+                .thenThrow(new InvalidOrderException("《書a1》已被保留或售出，無法接受這筆訂單"));
+
+        mockMvc.perform(post("/api/orders/o1/accept").with(loggedIn(SELLER)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("《書a1》已被保留或售出，無法接受這筆訂單"));
+    }
+
+    // T18：兩個 Transaction 撞在一起，MongoDB 丟 WriteConflict（錯誤碼 112）
+    @Test
+    void 資料庫寫入衝突_回400請重新整理_不是500() throws Exception {
+        when(orderService.accept(SELLER, "o1")).thenThrow(new UncategorizedMongoDbException("WriteConflict",
+                new MongoException(112, "WriteConflict")));
+
+        mockMvc.perform(post("/api/orders/o1/accept").with(loggedIn(SELLER)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("剛剛有其他人同時更新這筆資料，請重新整理後再試一次"));
+    }
+
+    @Test
+    void 其他資料庫錯誤_不會被當成寫入衝突() {
+        when(orderService.accept(SELLER, "o1")).thenThrow(new UncategorizedMongoDbException("other",
+                new MongoException(121, "Document failed validation")));
+
+        assertThrows(ServletException.class,
+                () -> mockMvc.perform(post("/api/orders/o1/accept").with(loggedIn(SELLER))));
     }
 
     @Test

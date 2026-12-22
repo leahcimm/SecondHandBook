@@ -2,8 +2,11 @@ package ntou.cs.secondhandbook.repository;
 
 import ntou.cs.secondhandbook.model.Order;
 import org.springframework.data.mongodb.repository.MongoRepository;
+import org.springframework.data.mongodb.repository.Query;
+import org.springframework.data.mongodb.repository.Update;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
@@ -18,4 +21,20 @@ public interface OrderRepository extends MongoRepository<Order, String> {
 
     // 某個狀態、而且含有其中任一本書的訂單（查 items.bookId）。T11 接受訂單時用來找同一本書的其他訂單
     List<Order> findByStatusAndItemsBookIdIn(String status, Collection<String> bookIds);
+
+    // ===== 條件更新（T14）：訂單狀態還是 expected 才改，回傳改到幾筆（0 代表狀態已經被別人改掉） =====
+
+    @Query("{ '_id': ?0, 'status': ?1 }")
+    @Update("{ '$set': { 'status': ?2, 'updatedAt': ?3 } }")
+    long changeStatusIf(String id, String expected, String next, LocalDateTime updatedAt);
+
+    // 接受訂單用：同時記下每本書被保留前的狀態，取消時才能還原
+    @Query("{ '_id': ?0, 'status': ?1 }")
+    @Update("{ '$set': { 'status': ?2, 'items.$[].bookStatusBefore': ?3, 'updatedAt': ?4 } }")
+    long acceptIf(String id, String expected, String next, String bookStatusBefore, LocalDateTime updatedAt);
+
+    // 自動拒絕用：同時寫上拒絕原因
+    @Query("{ '_id': ?0, 'status': ?1 }")
+    @Update("{ '$set': { 'status': ?2, 'rejectReason': ?3, 'updatedAt': ?4 } }")
+    long rejectIf(String id, String expected, String next, String rejectReason, LocalDateTime updatedAt);
 }

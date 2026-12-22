@@ -13,6 +13,8 @@ import ntou.cs.secondhandbook.repository.BookRepository;
 import ntou.cs.secondhandbook.repository.OrderRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -20,17 +22,26 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 
 // 訂單流程：US04 送出訂單、US05 處理訂單、US11 確認收書與取消（FR-OD-02～05）
 // 訂單狀態和書籍狀態要一起變，見需求文件第 6 章。
 // 注意：「待賣家回覆」時書籍狀態還沒變，只有賣家接受才把書改成「保留中」。
 // 所以拒絕、取消待賣家回覆的訂單都不動書；只有取消「待交付」的訂單才把書還原。
 // 誰是買家、賣家用使用者編號判斷（T05），姓名只拿來顯示。
+//
+// 一致性（T14、T18）分兩層：
+// 1. 條件更新：書和訂單的狀態都用「還是原本的狀態才改」寫入，兩個人同時按只有一個會成功。永遠有效。
+// 2. Transaction：@Transactional 的方法中途失敗時全部復原。只有 app.mongodb.transactions=true
+//    （config/MongoTransactionConfig）時有效；關閉時 @Transactional 不起作用，accept 改用補償把書還原。
 @Service
 public class OrderService {
 
     // 可以下單的書籍狀態：只有管理員核准過的「上架中」（T06 收緊；T03 時暫時也允許「待審核」）
     static final Set<String> ORDERABLE_BOOK_STATUSES = Set.of(Book.STATUS_ON_SALE);
+
+    // 讀到狀態之後、寫入之前，狀態被別人改掉時的訊息
+    static final String ORDER_CHANGED_MESSAGE = "這筆訂單的狀態剛剛被更新，請重新整理後再試一次";
 
     @Autowired
     private OrderRepository orderRepository;
@@ -125,6 +136,7 @@ public class OrderService {
 
     // 接受：訂單 → 待交付，書 → 保留中。接受前再確認一次書還能賣（可能已經接受了別人的訂單）
     // 接受後，含有同一本書的其他「待賣家回覆」訂單自動拒絕（T11，2026-11-17 Michael 決定）
+    @Transactional
     public Order accept(LoginUser user, String orderId) {
         Order order = findOrder(orderId);
         requireSeller(order, user, "只有這筆訂單的賣家可以接受訂單");
@@ -136,15 +148,44 @@ public class OrderService {
                 throw new InvalidOrderException("《" + book.getTitle() + "》已被保留或售出，無法接受這筆訂單");
             }
         }
-        for (int i = 0; i < books.size(); i++) {
-            Book book = books.get(i);
-            order.getItems().get(i).setBookStatusBefore(book.getStatus());
-            book.setStatus(Book.STATUS_RESERVED);
+
+        List<Book> reserved = new ArrayList<>();
+        try {
+            for (Book book : books) {
+                if (bookRepository.changeStatusIf(book.getId(), Book.STATUS_ON_SALE, Book.STATUS_RESERVED) == 0) {
+                    throw new InvalidOrderException("《" + book.getTitle() + "》已被保留或售出，無法接受這筆訂單");
+                }
+                reserved.add(book);
+            }
+            LocalDateTime now = LocalDateTime.now();
+            if (orderRepository.acceptIf(order.getId(), Order.STATUS_WAITING_SELLER, Order.STATUS_TO_DELIVER,
+                    Book.STATUS_ON_SALE, now) == 0) {
+                throw new InvalidOrderException(ORDER_CHANGED_MESSAGE); // 例如買家剛好按了取消
+            }
+            order.getItems().forEach(item -> item.setBookStatusBefore(Book.STATUS_ON_SALE));
+            order.setStatus(Order.STATUS_TO_DELIVER);
+            order.setUpdatedAt(now);
+        } catch (RuntimeException e) {
+            releaseBooks(reserved, e);
+            throw e;
         }
-        bookRepository.saveAll(books);
-        Order accepted = changeStatus(order, Order.STATUS_TO_DELIVER);
-        rejectOtherOrdersForBooks(accepted, books);
-        return accepted;
+        rejectOtherOrdersForBooks(order, books);
+        return order;
+    }
+
+    // 沒有 Transaction 時的補償：接受到一半失敗，把這次已經保留的書改回「上架中」。
+    // 有 Transaction 時資料庫會自己復原，而且失敗的 Transaction 不能再寫入，所以跳過。
+    private void releaseBooks(List<Book> reserved, RuntimeException cause) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            return;
+        }
+        for (Book book : reserved) {
+            try {
+                bookRepository.changeStatusIf(book.getId(), Book.STATUS_RESERVED, Book.STATUS_ON_SALE);
+            } catch (RuntimeException e) {
+                cause.addSuppressed(e); // 繼續還原其他書，並保留最初的錯誤
+            }
+        }
     }
 
     // 把含有這些書、還在「待賣家回覆」的其他訂單改成已拒絕，並寫上原因，買家才看得出不是賣家手動拒絕。
@@ -162,8 +203,9 @@ public class OrderService {
                     .distinct()
                     .reduce((a, b) -> a + "、" + b)
                     .orElse("");
-            other.setRejectReason(Order.AUTO_REJECT_REASON_PREFIX + titles);
-            changeStatus(other, Order.STATUS_REJECTED);
+            // 改到 0 筆代表買家剛好取消了，不用再拒絕
+            orderRepository.rejectIf(other.getId(), Order.STATUS_WAITING_SELLER, Order.STATUS_REJECTED,
+                    Order.AUTO_REJECT_REASON_PREFIX + titles, LocalDateTime.now());
         }
     }
 
@@ -177,32 +219,37 @@ public class OrderService {
 
     // ===== US11 確認收書、取消訂單 =====
 
-    // 確認收到（只有買家）：訂單 → 已完成，書 → 已售出
+    // 確認收到（只有買家）：訂單 → 已完成，書 → 已售出。先改訂單：同時有人按取消時，搶到訂單的那一方才能動書
+    @Transactional
     public Order confirmReceived(LoginUser user, String orderId) {
         Order order = findOrder(orderId);
         if (!isBuyer(order, user)) {
             throw new ForbiddenOperationException("只有這筆訂單的買家可以確認收到");
         }
         requireStatus(order, Order.STATUS_TO_DELIVER, "只有「待交付」的訂單可以確認收到");
-        updateBooks(order, item -> Book.STATUS_SOLD);
-        return changeStatus(order, Order.STATUS_COMPLETED);
+        changeStatus(order, Order.STATUS_COMPLETED);
+        updateReservedBooks(order, item -> Book.STATUS_SOLD);
+        return order;
     }
 
     // 取消（買家或賣家，交付前）：訂單 → 已取消。
     // 待交付的訂單書已被保留，要還原成接受前的狀態（原本待審核就回待審核，不會跳過審核）
+    @Transactional
     public Order cancel(LoginUser user, String orderId) {
         Order order = findOrder(orderId);
         if (!isBuyer(order, user) && !isSeller(order, user)) {
             throw new ForbiddenOperationException("只有這筆訂單的買家或賣家可以取消訂單");
         }
-        String status = order.getStatus();
-        if (Order.STATUS_TO_DELIVER.equals(status)) {
-            updateBooks(order, item -> item.getBookStatusBefore() != null
-                    ? item.getBookStatusBefore() : Book.STATUS_ON_SALE);
-        } else if (!Order.STATUS_WAITING_SELLER.equals(status)) {
+        boolean booksReserved = Order.STATUS_TO_DELIVER.equals(order.getStatus());
+        if (!booksReserved && !Order.STATUS_WAITING_SELLER.equals(order.getStatus())) {
             throw new InvalidOrderException("只有「待賣家回覆」或「待交付」的訂單可以取消");
         }
-        return changeStatus(order, Order.STATUS_CANCELLED);
+        changeStatus(order, Order.STATUS_CANCELLED);
+        if (booksReserved) {
+            updateReservedBooks(order, item -> item.getBookStatusBefore() != null
+                    ? item.getBookStatusBefore() : Book.STATUS_ON_SALE);
+        }
+        return order;
     }
 
     // ===== 共用 =====
@@ -237,22 +284,22 @@ public class OrderService {
         }
     }
 
-    // 把訂單裡每本書改成 newStatus 算出來的狀態；書已經被刪掉就跳過
-    private void updateBooks(Order order, java.util.function.Function<OrderItem, String> newStatus) {
-        List<Book> changed = new ArrayList<>();
+    // 把這筆訂單保留的書改成 newStatus 算出來的狀態；書已經被刪掉或不是「保留中」就不動
+    private void updateReservedBooks(Order order, Function<OrderItem, String> newStatus) {
         for (OrderItem item : order.getItems()) {
-            bookRepository.findById(item.getBookId()).ifPresent(book -> {
-                book.setStatus(newStatus.apply(item));
-                changed.add(book);
-            });
+            bookRepository.changeStatusIf(item.getBookId(), Book.STATUS_RESERVED, newStatus.apply(item));
         }
-        bookRepository.saveAll(changed);
     }
 
-    private Order changeStatus(Order order, String status) {
-        order.setStatus(status);
-        order.setUpdatedAt(LocalDateTime.now());
-        return orderRepository.save(order);
+    // 訂單狀態還和剛才讀到的一樣才改；已經被別人改掉就回 400
+    private Order changeStatus(Order order, String next) {
+        LocalDateTime now = LocalDateTime.now();
+        if (orderRepository.changeStatusIf(order.getId(), order.getStatus(), next, now) == 0) {
+            throw new InvalidOrderException(ORDER_CHANGED_MESSAGE);
+        }
+        order.setStatus(next);
+        order.setUpdatedAt(now);
+        return order;
     }
 
     private static boolean isBlank(String s) {

@@ -2,6 +2,8 @@ package ntou.cs.secondhandbook.repository;
 
 import ntou.cs.secondhandbook.model.Book;
 import org.springframework.data.mongodb.repository.MongoRepository;
+import org.springframework.data.mongodb.repository.Query;
+import org.springframework.data.mongodb.repository.Update;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -22,4 +24,10 @@ public interface BookRepository extends MongoRepository<Book, String> {
 
     // 我的刊登（T06）：賣家自己所有狀態的書
     List<Book> findBySellerId(String sellerId);
+
+    // 條件更新（T14）：資料庫裡的狀態還是 expected 才改成 next，檢查和寫入是同一個動作，中間不會被插隊。
+    // 回傳改到幾筆：1 是成功，0 代表狀態已經被別人改掉。只動 status，不會蓋掉其他欄位
+    @Query("{ '_id': ?0, 'status': ?1 }")
+    @Update("{ '$set': { 'status': ?2 } }")
+    long changeStatusIf(String id, String expected, String next);
 }

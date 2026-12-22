@@ -15,11 +15,19 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.BeanUtils;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -57,14 +65,19 @@ class OrderServiceTest {
     @BeforeEach
     void fakeDatabase() {
         lenient().when(bookRepository.findById(anyString()))
-                .thenAnswer(inv -> Optional.ofNullable(bookDb.get(inv.<String>getArgument(0))));
-        lenient().when(bookRepository.saveAll(any())).thenAnswer(inv -> {
-            Iterable<Book> books = inv.getArgument(0);
-            books.forEach(b -> bookDb.put(b.getId(), b));
-            return books;
+                .thenAnswer(inv -> Optional.ofNullable(bookDb.get(inv.<String>getArgument(0))).map(OrderServiceTest::copy));
+        lenient().when(bookRepository.changeStatusIf(anyString(), anyString(), anyString())).thenAnswer(inv -> {
+            Book b = bookDb.get(inv.<String>getArgument(0));
+            synchronized (bookDb) { // 真的資料庫裡，條件更新是不會被插隊的一個動作
+                if (b == null || !inv.getArgument(1).equals(b.getStatus())) {
+                    return 0L;
+                }
+                b.setStatus(inv.getArgument(2));
+                return 1L;
+            }
         });
         lenient().when(orderRepository.findById(anyString()))
-                .thenAnswer(inv -> Optional.ofNullable(orderDb.get(inv.<String>getArgument(0))));
+                .thenAnswer(inv -> Optional.ofNullable(orderDb.get(inv.<String>getArgument(0))).map(OrderServiceTest::copy));
         lenient().when(orderRepository.save(any(Order.class))).thenAnswer(inv -> {
             Order o = inv.getArgument(0);
             if (o.getId() == null) {
@@ -73,6 +86,14 @@ class OrderServiceTest {
             orderDb.put(o.getId(), o);
             return o;
         });
+        lenient().when(orderRepository.changeStatusIf(anyString(), anyString(), anyString(), any()))
+                .thenAnswer(inv -> updateOrderIf(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2), o -> { }));
+        lenient().when(orderRepository.acceptIf(anyString(), anyString(), anyString(), anyString(), any()))
+                .thenAnswer(inv -> updateOrderIf(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2),
+                        o -> o.getItems().forEach(item -> item.setBookStatusBefore(inv.getArgument(3)))));
+        lenient().when(orderRepository.rejectIf(anyString(), anyString(), anyString(), anyString(), any()))
+                .thenAnswer(inv -> updateOrderIf(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2),
+                        o -> o.setRejectReason(inv.getArgument(3))));
         // T11：找某個狀態、含有其中任一本書的訂單（真的資料庫查 items.bookId）
         lenient().when(orderRepository.findByStatusAndItemsBookIdIn(anyString(), any())).thenAnswer(inv -> {
             String status = inv.getArgument(0);
@@ -82,6 +103,31 @@ class OrderServiceTest {
                     .filter(o -> o.getItems().stream().anyMatch(item -> ids.contains(item.getBookId())))
                     .toList();
         });
+    }
+
+    private long updateOrderIf(String id, String expected, String next, Consumer<Order> change) {
+        synchronized (orderDb) {
+            Order o = orderDb.get(id);
+            if (o == null || !expected.equals(o.getStatus())) {
+                return 0L;
+            }
+            o.setStatus(next);
+            change.accept(o);
+            return 1L;
+        }
+    }
+
+    // 真的資料庫每次讀出來都是新物件，改它不會改到資料庫；競爭測試要靠這點才測得準
+    private static Book copy(Book from) {
+        Book to = new Book();
+        BeanUtils.copyProperties(from, to);
+        return to;
+    }
+
+    private static Order copy(Order from) {
+        Order to = new Order();
+        BeanUtils.copyProperties(from, to);
+        return to;
     }
 
     // 建一本書放進假資料庫；shippingFee 給 null 代表不可寄送
@@ -183,7 +229,7 @@ class OrderServiceTest {
                 () -> orderService.createOrder(BUYER, form(Order.DELIVERY_SHIPPING, "a1", "a2")));
         assertEquals("《書a2》不提供寄送，請改選面交", ex.getMessage());
         verify(orderRepository, never()).save(any());
-        verify(bookRepository, never()).saveAll(any());
+        verify(bookRepository, never()).changeStatusIf(any(), any(), any());
         assertEquals(Book.STATUS_ON_SALE, bookStatus("a1"));
     }
 
@@ -273,7 +319,6 @@ class OrderServiceTest {
 
         assertEquals(Order.STATUS_TO_DELIVER, order.getStatus());
         assertEquals(Book.STATUS_RESERVED, bookStatus("a1"));
-        verify(bookRepository).saveAll(any()); // 書的新狀態有存回資料庫
         InvalidOrderException ex = assertThrows(InvalidOrderException.class,
                 () -> orderService.createOrder(OTHER_BUYER, form(Order.DELIVERY_FACE_TO_FACE, "a1")));
         assertEquals("《書a1》已被保留或售出，不能下單", ex.getMessage());
@@ -299,7 +344,7 @@ class OrderServiceTest {
 
         assertEquals(Order.STATUS_WAITING_SELLER, orderDb.get(id).getStatus());
         assertEquals(Book.STATUS_ON_SALE, bookStatus("a1"));
-        verify(bookRepository, never()).saveAll(any());
+        verify(bookRepository, never()).changeStatusIf(any(), any(), any());
     }
 
     @Test
@@ -399,6 +444,109 @@ class OrderServiceTest {
         assertEquals(Book.STATUS_RESERVED, bookStatus("a1"));
     }
 
+    // ===== T14、T18 同時操作與中途失敗（這裡沒有 Transaction，測的是條件更新和補償） =====
+
+    @Test
+    void 兩筆訂單同時接受_只有一筆成功_另一筆被擋下_書只被保留一次() throws Exception {
+        book("a1", SELLER_A, 200, null);
+        String first = orderService.createOrder(BUYER, form(Order.DELIVERY_FACE_TO_FACE, "a1")).getId();
+        String second = orderService.createOrder(OTHER_BUYER, form(Order.DELIVERY_FACE_TO_FACE, "a1")).getId();
+
+        // 兩個執行緒都讀到「上架中」之後才一起往下寫，一定會撞在一起
+        CyclicBarrier bothHaveRead = new CyclicBarrier(2);
+        when(bookRepository.findById("a1")).thenAnswer(inv -> {
+            Book read = copy(bookDb.get("a1"));
+            bothHaveRead.await(5, TimeUnit.SECONDS);
+            return Optional.of(read);
+        });
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<String>> results = pool.invokeAll(List.of(tryAccept(first), tryAccept(second)));
+            List<String> messages = List.of(results.get(0).get(), results.get(1).get());
+
+            assertEquals(1, messages.stream().filter("成功"::equals).count(), messages.toString());
+            assertTrue(messages.contains("《書a1》已被保留或售出，無法接受這筆訂單"), messages.toString());
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(Book.STATUS_RESERVED, bookStatus("a1"));
+        assertEquals(1, orderDb.values().stream().filter(o -> Order.STATUS_TO_DELIVER.equals(o.getStatus())).count());
+        assertEquals(1, orderDb.values().stream().filter(o -> Order.STATUS_REJECTED.equals(o.getStatus())).count());
+    }
+
+    // InvalidOrderException 由 GlobalExceptionHandler 轉成 400（OrderControllerTest 有測）
+    private Callable<String> tryAccept(String orderId) {
+        return () -> {
+            try {
+                orderService.accept(SELLER_A, orderId);
+                return "成功";
+            } catch (InvalidOrderException e) {
+                return e.getMessage();
+            }
+        };
+    }
+
+    @Test
+    void 兩本書的訂單_第二本剛好被別人保留_第一本還原成上架中_訂單不變() {
+        book("a1", SELLER_A, 200, null);
+        book("a2", SELLER_A, 150, null);
+        String id = orderService.createOrder(BUYER, form(Order.DELIVERY_FACE_TO_FACE, "a1", "a2")).getId();
+        // 讀的時候還是上架中，寫入前被別人搶先保留
+        doReturn(0L).when(bookRepository).changeStatusIf("a2", Book.STATUS_ON_SALE, Book.STATUS_RESERVED);
+
+        InvalidOrderException ex = assertThrows(InvalidOrderException.class, () -> orderService.accept(SELLER_A, id));
+
+        assertEquals("《書a2》已被保留或售出，無法接受這筆訂單", ex.getMessage());
+        assertEquals(Book.STATUS_ON_SALE, bookStatus("a1"));
+        assertEquals(Order.STATUS_WAITING_SELLER, orderDb.get(id).getStatus());
+        verify(bookRepository).changeStatusIf("a1", Book.STATUS_RESERVED, Book.STATUS_ON_SALE);
+        // a2 是別人保留的，不能被這次的還原動到
+        verify(bookRepository, never()).changeStatusIf("a2", Book.STATUS_RESERVED, Book.STATUS_ON_SALE);
+    }
+
+    @Test
+    void 賣家接受的同時買家取消_接受失敗_書還原成上架中_訂單維持已取消() {
+        String id = pendingOrder();
+        // 書保留之後、訂單寫入之前，買家的取消先完成
+        when(orderRepository.acceptIf(anyString(), anyString(), anyString(), anyString(), any())).thenAnswer(inv -> {
+            orderService.cancel(BUYER, id);
+            return updateOrderIf(id, inv.getArgument(1), inv.getArgument(2), o -> { });
+        });
+
+        InvalidOrderException ex = assertThrows(InvalidOrderException.class, () -> orderService.accept(SELLER_A, id));
+
+        assertEquals("這筆訂單的狀態剛剛被更新，請重新整理後再試一次", ex.getMessage());
+        assertEquals(Order.STATUS_CANCELLED, orderDb.get(id).getStatus());
+        assertEquals(Book.STATUS_ON_SALE, bookStatus("a1"));
+    }
+
+    @Test
+    void 接受時訂單寫入發生錯誤_已保留的書還原成上架中() {
+        String id = pendingOrder();
+        when(orderRepository.acceptIf(anyString(), anyString(), anyString(), anyString(), any()))
+                .thenThrow(new IllegalStateException("模擬資料庫錯誤"));
+
+        assertThrows(IllegalStateException.class, () -> orderService.accept(SELLER_A, id));
+
+        assertEquals(Book.STATUS_ON_SALE, bookStatus("a1"));
+        assertEquals(Order.STATUS_WAITING_SELLER, orderDb.get(id).getStatus());
+    }
+
+    @Test
+    void 買家確認收到的同時賣家取消_取消失敗_書維持已售出() {
+        String id = acceptedOrder();
+        // 賣家讀到「待交付」之後，買家的確認收到先完成
+        Order staleRead = copy(orderDb.get(id));
+        orderService.confirmReceived(BUYER, id);
+        when(orderRepository.findById(id)).thenReturn(Optional.of(staleRead));
+
+        assertThrows(InvalidOrderException.class, () -> orderService.cancel(SELLER_A, id));
+
+        assertEquals(Order.STATUS_COMPLETED, orderDb.get(id).getStatus());
+        assertEquals(Book.STATUS_SOLD, bookStatus("a1"));
+    }
+
     // ===== US11 確認收書、取消訂單 =====
 
     @Test
@@ -409,7 +557,6 @@ class OrderServiceTest {
 
         assertEquals(Order.STATUS_COMPLETED, order.getStatus());
         assertEquals(Book.STATUS_SOLD, bookStatus("a1"));
-        verify(bookRepository, times(2)).saveAll(any()); // 接受一次、確認一次
     }
 
     @Test
@@ -440,7 +587,6 @@ class OrderServiceTest {
 
         assertEquals(Order.STATUS_CANCELLED, order.getStatus());
         assertEquals(Book.STATUS_ON_SALE, bookStatus("a1"));
-        verify(bookRepository, times(2)).saveAll(any()); // 接受一次、取消還原一次
     }
 
     @Test
