@@ -40,6 +40,14 @@ public class BookController {
         return bookService.findMyBooks(currentUser.get());
     }
 
+    // T29 熱門推薦：GET /api/books/popular，不用登入，最多 4 本，熱門的在前；沒有符合的書回空陣列
+    @GetMapping("/popular")
+    public List<Book> getPopularBooks() {
+        List<Book> books = bookService.findPopularBooks();
+        books.forEach(this::hideContactFromGuest);
+        return books;
+    }
+
     // 待審核、已退回、已下架的書只有賣家本人和管理員看得到，其他人回 404（T06）
     @GetMapping("/{id}")
     public ResponseEntity<Book> getBookById(@PathVariable String id) {

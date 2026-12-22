@@ -16,6 +16,9 @@
             background-color: #f8f9fa;
             overflow: hidden;
         }
+        .popular-image {
+            height: 140px;
+        }
         .book-image {
             max-width: 100%;
             max-height: 100%;
@@ -40,6 +43,13 @@
 
 <div class="container">
     <div id="message"></div>
+
+    <!-- T29 熱門推薦：沒有符合的書、或正在搜尋和篩選時不顯示 -->
+    <section id="popularSection" class="mb-4" aria-labelledby="popularTitle" hidden>
+        <h2 class="h4 mb-1" id="popularTitle">熱門推薦</h2>
+        <p class="text-muted small">最近 30 天最常被下單的書。同一本書有多位賣家時，顯示最便宜的那本。</p>
+        <div id="popularList" class="row g-3"></div>
+    </section>
 
     <h1 class="h3 mb-3">書籍列表</h1>
 
@@ -79,6 +89,38 @@
 <script>
     let lastBooks = [];
     let lastFiltered = false;
+    let hasPopular = false;
+
+    // 推薦載入失敗時不顯示這一區，不影響下面的書籍列表
+    async function loadPopular() {
+        try {
+            const response = await fetch('/api/books/popular');
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const books = await response.json();
+            hasPopular = books.length > 0;
+            document.getElementById('popularList').innerHTML = books.map(book => `
+                <div class="col-6 col-lg-3">
+                    <div class="card popular-card">
+                        <a class="book-image-container popular-image" href="${bookDetailUrl(book.id)}" tabindex="-1" aria-hidden="true">
+                            <img src="${escapeHtml(book.imageUrl)}" alt="" class="book-image">
+                        </a>
+                        <div class="card-body p-2">
+                            <h3 class="h6 mb-1"><a class="text-decoration-none" href="${bookDetailUrl(book.id)}">${escapeHtml(book.title)}</a></h3>
+                            <p class="small text-muted mb-1">${escapeHtml(authorEditionText(book))}</p>
+                            <p class="price mb-0">NT$ ${book.price}</p>
+                        </div>
+                    </div>
+                </div>`).join('');
+        } catch (error) {
+            console.error('Error fetching popular books:', error);
+            hasPopular = false;
+        }
+        togglePopular();
+    }
+
+    function togglePopular() {
+        document.getElementById('popularSection').hidden = !hasPopular || Boolean(lastFiltered);
+    }
 
     function fetchBooks() {
         const params = new URLSearchParams();
@@ -101,6 +143,7 @@
                 lastBooks = books;
                 lastFiltered = keyword || subject || conditionGrade;
                 renderBooks(books, lastFiltered);
+                togglePopular();
             })
             .catch(error => {
                 console.error('Error fetching books:', error);
@@ -176,6 +219,7 @@
         fillConditionOptions(document.getElementById('conditionGrade'), false);
 
         fetchBooks();
+        loadPopular();
     });
 </script>
 </body>

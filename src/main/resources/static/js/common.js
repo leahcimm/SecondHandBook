@@ -68,7 +68,7 @@ function escapeHtml(text) {
 // ===== 共用導覽列和登入者 =====
 // 每一頁放 <nav id="navbar"></nav>，再 await renderNavbar()，拿到登入者（沒登入是 null）。
 // 登入者的資料是 {id, name, email, contact, admin}，從後端 GET /api/auth/me 取得（T05）。
-// admin 是 true 時導覽列多一個「管理後台」（T06 審核書籍、T22 帳號管理）；只是決定要不要顯示，真正的權限由後端檢查。
+// admin 是 true 時導覽列多一個「管理後台」（T06 審核書籍、T22 帳號管理、T29 統計）；只是決定要不要顯示，真正的權限由後端檢查。
 let currentUser = null;
 
 async function renderNavbar() {

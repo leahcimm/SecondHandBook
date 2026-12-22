@@ -17,6 +17,9 @@ public interface UserRepository extends MongoRepository<User, String> {
 
     boolean existsByEmail(String email);
 
+    // 統計用（T29）：role 是 null 的一般使用者也算「不是」這個角色
+    long countByRoleNot(String role);
+
     // ===== US08 停用帳號 =====
 
     boolean existsByIdAndDisabledTrue(String id);

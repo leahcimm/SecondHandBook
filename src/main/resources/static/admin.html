@@ -26,6 +26,10 @@
             <button class="nav-link" id="accountsTab" data-bs-toggle="tab" data-bs-target="#accountsPane"
                     type="button" role="tab" aria-controls="accountsPane" aria-selected="false">帳號管理</button>
         </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="statisticsTab" data-bs-toggle="tab" data-bs-target="#statisticsPane"
+                    type="button" role="tab" aria-controls="statisticsPane" aria-selected="false">統計</button>
+        </li>
     </ul>
     <div id="message"></div>
     <div class="tab-content">
@@ -37,6 +41,11 @@
         <div class="tab-pane" id="accountsPane" role="tabpanel" aria-labelledby="accountsTab">
             <p class="text-muted small">停用後對方不能登入，「上架中」的書不會出現在列表，「待賣家回覆」的訂單會自動取消；「待交付」的訂單不變。停用要填原因，對方登入時會看到。恢復後書會重新出現，但已取消的訂單不會復原。</p>
             <div id="accountList"></div>
+        </div>
+        <!-- T29 統計 -->
+        <div class="tab-pane" id="statisticsPane" role="tabpanel" aria-labelledby="statisticsTab">
+            <p class="text-muted small">切換到這個分頁時重新計算。總金額含運費；使用者數不含管理員，含已停用的帳號。</p>
+            <div id="statistics"></div>
         </div>
     </div>
 </div>
@@ -216,7 +225,49 @@
         }
     });
 
-    // 切換分頁時清掉上一個分頁的訊息，並重新載入帳號
+    // ===== T29 統計 =====
+
+    function statusTable(title, unit, rows) {
+        return `
+            <div class="col-md-6">
+                <table class="table table-sm">
+                    <caption class="caption-top fw-bold text-dark">${title}</caption>
+                    <thead><tr><th scope="col">狀態</th><th scope="col" class="text-end">${unit}</th></tr></thead>
+                    <tbody>${rows.map(row => `
+                        <tr><td>${escapeHtml(row.status)}</td><td class="text-end">${row.count.toLocaleString()}</td></tr>`).join('')}
+                    </tbody>
+                    <tfoot><tr class="fw-bold"><td>合計</td>
+                        <td class="text-end">${rows.reduce((sum, row) => sum + row.count, 0).toLocaleString()}</td></tr></tfoot>
+                </table>
+            </div>`;
+    }
+
+    async function loadStatistics() {
+        const box = document.getElementById('statistics');
+        try {
+            const data = await api('/api/admin/statistics');
+            const totals = [
+                ['已完成訂單', `${data.completedOrders.toLocaleString()} 筆`],
+                ['已完成訂單總金額', `NT$ ${data.completedAmount.toLocaleString()}`],
+                ['一般使用者', `${data.userCount.toLocaleString()} 人`]
+            ];
+            box.innerHTML = `
+                <div class="row g-3 mb-3">${totals.map(([label, value]) => `
+                    <div class="col-sm-4"><div class="card"><div class="card-body py-3">
+                        <div class="small text-muted">${label}</div>
+                        <div class="h4 mb-0">${value}</div>
+                    </div></div></div>`).join('')}
+                </div>
+                <div class="row g-3">
+                    ${statusTable('書籍', '本數', data.books)}
+                    ${statusTable('訂單', '筆數', data.orders)}
+                </div>`;
+        } catch (error) {
+            box.innerHTML = `<div class="alert alert-danger">無法載入統計：${escapeHtml(error.message)}</div>`;
+        }
+    }
+
+    // 切換分頁時清掉上一個分頁的訊息，並重新載入資料
     document.getElementById('accountsTab').addEventListener('show.bs.tab', () => {
         document.getElementById('message').innerHTML = '';
         loadAccounts();
@@ -224,6 +275,10 @@
     document.getElementById('booksTab').addEventListener('show.bs.tab', () => {
         document.getElementById('message').innerHTML = '';
         loadBooks();
+    });
+    document.getElementById('statisticsTab').addEventListener('show.bs.tab', () => {
+        document.getElementById('message').innerHTML = '';
+        loadStatistics();
     });
 
     document.addEventListener('DOMContentLoaded', async function () {

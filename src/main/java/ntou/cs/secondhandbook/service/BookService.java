@@ -6,8 +6,11 @@ import ntou.cs.secondhandbook.exception.ResourceNotFoundException;
 import ntou.cs.secondhandbook.model.Book;
 import ntou.cs.secondhandbook.model.BookForm;
 import ntou.cs.secondhandbook.model.LoginUser;
+import ntou.cs.secondhandbook.model.Order;
+import ntou.cs.secondhandbook.model.OrderItem;
 import ntou.cs.secondhandbook.model.User;
 import ntou.cs.secondhandbook.repository.BookRepository;
+import ntou.cs.secondhandbook.repository.OrderRepository;
 import ntou.cs.secondhandbook.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -17,8 +20,11 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -43,6 +49,10 @@ public class BookService {
     public static final String SORT_NEWEST = "newest";       // 最新刊登的在前
     public static final String SORT_CONDITION = "condition"; // 書況由新到舊，同等級再比價格
 
+    // 熱門推薦（T29）：看最近幾天的訂單、最多推薦幾本
+    static final int POPULAR_DAYS = 30;
+    static final int POPULAR_LIMIT = 4;
+
     private static final Comparator<Book> NEWEST_FIRST =
             Comparator.comparing(Book::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()));
 
@@ -64,6 +74,9 @@ public class BookService {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private OrderRepository orderRepository;
 
     // US03：瀏覽書籍列表，可用書名關鍵字、科目、書況等級篩選（都可以不填），再依 sort 排序。
     // T06：只顯示「上架中」的書；待審核、已退回、保留中、已售出都不出現在列表。
@@ -119,9 +132,50 @@ public class BookService {
 
     // 同一本書＝書名、作者、版次都相同，忽略前後空白和大小寫；沒填版次的只和同樣沒填的算同一本（2026-12-22 Michael 決定）
     static boolean isSameBook(Book a, Book b) {
-        return normalize(a.getTitle()).equals(normalize(b.getTitle()))
-                && normalize(a.getAuthor()).equals(normalize(b.getAuthor()))
-                && normalize(a.getEdition()).equals(normalize(b.getEdition()));
+        return BookKey.of(a).equals(BookKey.of(b));
+    }
+
+    // 判斷同一本書用的鍵，也用來分組計算熱門次數（T29）
+    private record BookKey(String title, String author, String edition) {
+        static BookKey of(Book book) {
+            return new BookKey(normalize(book.getTitle()), normalize(book.getAuthor()), normalize(book.getEdition()));
+        }
+    }
+
+    // 熱門推薦（T29）：最近 30 天被下單最多次的書，「已取消」的訂單不算，次數相同時便宜的在前。
+    // 同一本書不管跟哪位賣家買都合併計算，只推薦目前「上架中」、賣家沒被停用的，多位賣家時取最便宜的那本。
+    public List<Book> findPopularBooks() {
+        List<Set<String>> orders = orderRepository
+                .findOrderedBookIdsSince(LocalDateTime.now().minusDays(POPULAR_DAYS), Order.STATUS_CANCELLED).stream()
+                .map(order -> order.getItems().stream()
+                        .map(OrderItem::getBookId).filter(Objects::nonNull).collect(Collectors.toSet()))
+                .toList();
+        // 訂單沒有存作者，所以用書籍編號查出書再比對。被下單的書可能已售出，仍要算進次數
+        Set<String> orderedIds = orders.stream().flatMap(Set::stream).collect(Collectors.toSet());
+        if (orderedIds.isEmpty()) {
+            return List.of();
+        }
+        Map<String, BookKey> keyById = repository.findAllById(orderedIds).stream()
+                .collect(Collectors.toMap(Book::getId, BookKey::of));
+
+        // 一筆訂單裡同一本書有兩份也只算一次
+        Map<BookKey, Long> timesOrdered = orders.stream()
+                .flatMap(ids -> ids.stream().map(keyById::get).filter(Objects::nonNull).distinct())
+                .collect(Collectors.groupingBy(key -> key, Collectors.counting()));
+
+        Set<String> disabledSellers = disabledSellerIds();
+        Map<BookKey, Book> cheapest = new HashMap<>();
+        repository.findByStatus(Book.STATUS_ON_SALE).stream()
+                .filter(book -> !isSellerIn(disabledSellers, book))
+                .filter(book -> timesOrdered.containsKey(BookKey.of(book)))
+                .sorted(CHEAPEST_FIRST)
+                .forEach(book -> cheapest.putIfAbsent(BookKey.of(book), book));
+
+        return cheapest.values().stream()
+                .sorted(Comparator.comparingLong((Book book) -> timesOrdered.get(BookKey.of(book))).reversed()
+                        .thenComparing(CHEAPEST_FIRST))
+                .limit(POPULAR_LIMIT)
+                .toList();
     }
 
     private static String normalize(String s) {

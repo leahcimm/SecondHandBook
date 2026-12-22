@@ -31,6 +31,17 @@ public interface OrderRepository extends MongoRepository<Order, String> {
     @Query(value = "{ 'sellerId': ?0, 'review': { '$ne': null } }", fields = "{ 'review': 1 }")
     List<Order> findReviewedBySellerId(String sellerId);
 
+    // ===== T29 統計、熱門推薦：只取計算需要的欄位，不讀出買家資料 =====
+
+    long countByStatus(String status);
+
+    @Query(value = "{ 'status': ?0 }", fields = "{ 'totalAmount': 1 }")
+    List<Order> findAmountsByStatus(String status);
+
+    // since 以後（含）成立、狀態不是 excludedStatus 的訂單
+    @Query(value = "{ 'createdAt': { '$gte': ?0 }, 'status': { '$ne': ?1 } }", fields = "{ 'items.bookId': 1 }")
+    List<Order> findOrderedBookIdsSince(LocalDateTime since, String excludedStatus);
+
     // ===== 條件更新（T14）：訂單狀態還是 expected 才改，回傳改到幾筆（0 代表狀態已經被別人改掉） =====
 
     @Query("{ '_id': ?0, 'status': ?1 }")

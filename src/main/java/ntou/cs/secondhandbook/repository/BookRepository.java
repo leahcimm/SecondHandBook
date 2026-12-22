@@ -17,6 +17,9 @@ public interface BookRepository extends MongoRepository<Book, String>, BookRepos
     // 列表只顯示某個狀態的書（T06：只顯示「上架中」），所以每個查詢都帶狀態
     List<Book> findByStatus(String status);
 
+    // 統計用（T29）
+    long countByStatus(String status);
+
     List<Book> findByStatusAndTitleContainingIgnoreCase(String status, String keyword);
 
     List<Book> findByStatusAndSubject(String status, String subject);
