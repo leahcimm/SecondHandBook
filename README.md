@@ -4,6 +4,14 @@
 
 本專案以課程提供的 BookReview 範例（Spring Boot + MongoDB）為基礎架構，改寫為二手書刊登與瀏覽功能。
 
+## 線上系統
+
+**https://ntou-secondhandbook.onrender.com**
+
+- 使用免費方案，15 分鐘沒有人使用就會休眠。休眠後第一次打開要等大約 1 分鐘，之後就會恢復正常速度。
+- 至少開放到 2027-01-18。
+- 註冊只收 `@mail.ntou.edu.tw` 的 Email，系統不會寄驗證信。
+
 ## 文件與看板
 
 - 需求文件（HackMD）：https://hackmd.io/@JG5S7CRvTyC3YMMPTVlj2A/r1RLAnxqze
@@ -52,7 +60,24 @@
    - Windows：`mvnw.cmd spring-boot:run`
 4. 看到 `Started SecondHandBookApplication` 後，打開 http://localhost:8080
 
+## 部署
+
+程式部署在 Render（Docker，`Dockerfile`），資料庫和書籍照片放在 MongoDB Atlas。機密只設定在 Render 的環境變數，不寫進 repo。
+
+| 環境變數 | 本機預設 | 線上 |
+|---|---|---|
+| `MONGODB_URI` | `mongodb://localhost:27017` | Atlas 連線字串（機密） |
+| `MONGODB_TRANSACTIONS` | `false` | `true`（需要 replica set） |
+| `ADMIN_PASSWORD` | 本機展示用密碼 | 自訂密碼（機密） |
+| `ADMIN_SHOW_ON_LOGIN` | `true` | `false` |
+| `MONGODB_DATABASE`、`ADMIN_EMAIL` | 見 `application.properties` | 不用設，和本機相同 |
+| `PORT` | `8080` | Render 自動提供 |
+
+push 到 `main` 後不會自動更新線上版，要在 Render 按 **Manual Deploy → Deploy latest commit**。
+
 ## 自動測試
+
+每次 push，GitHub Actions 會用 replica set 版的 MongoDB 執行全部測試（`.github/workflows/test.yml`）。
 
 ```
 ./mvnw test
