@@ -37,7 +37,7 @@
                     <img src="${escapeHtml(book.imageUrl)}" alt="書籍照片" class="review-image">
                     <div class="flex-grow-1" style="min-width: 260px;">
                         <h2 class="h5 mb-1">${escapeHtml(book.title)}</h2>
-                        <p class="mb-1 small">科目：${escapeHtml(book.subject)}${book.author ? `・作者：${escapeHtml(book.author)}` : ''}</p>
+                        <p class="mb-1 small">科目：${escapeHtml(book.subject)}${book.author ? `・作者：${escapeHtml(book.author)}` : ''}${book.edition ? `・版次：${escapeHtml(book.edition)}` : ''}</p>
                         <p class="mb-1 small">書況：${escapeHtml(book.conditionGrade)}${book.condition ? `（${escapeHtml(book.condition)}）` : '（沒有補充說明）'}</p>
                         <p class="mb-1 small">售價：NT$ ${book.price}・${escapeHtml(deliveryText(book))}</p>
                         <p class="mb-2 small text-muted">賣家：${escapeHtml(book.sellerName)}・刊登時間：${escapeHtml(formatTime(book.createdAt))}</p>

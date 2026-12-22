@@ -2,6 +2,7 @@ package ntou.cs.secondhandbook.controller;
 
 import ntou.cs.secondhandbook.model.Book;
 import ntou.cs.secondhandbook.model.BookForm;
+import ntou.cs.secondhandbook.model.LoginUser;
 import ntou.cs.secondhandbook.service.BookService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -28,7 +29,9 @@ public class BookController {
                                @RequestParam(value = "subject", required = false) String subject,
                                @RequestParam(value = "conditionGrade", required = false) String conditionGrade,
                                @RequestParam(value = "sort", required = false) String sort) {
-        return bookService.findBooks(keyword, subject, conditionGrade, sort);
+        List<Book> books = bookService.findBooks(keyword, subject, conditionGrade, sort);
+        books.forEach(this::hideContactFromGuest);
+        return books;
     }
 
     // 我的刊登（T06）：GET /api/books/mine，要登入（SecurityConfig），回自己所有狀態的書和退回原因
@@ -37,10 +40,20 @@ public class BookController {
         return bookService.findMyBooks(currentUser.get());
     }
 
-    // 待審核、已退回的書只有賣家本人和管理員看得到，其他人回 404（T06）
+    // 待審核、已退回、已下架的書只有賣家本人和管理員看得到，其他人回 404（T06）
     @GetMapping("/{id}")
     public ResponseEntity<Book> getBookById(@PathVariable String id) {
-        return ResponseEntity.ok(bookService.getBookById(id, currentUser.getOrNull()));
+        Book book = bookService.getBookById(id, currentUser.getOrNull());
+        hideContactFromGuest(book);
+        return ResponseEntity.ok(book);
+    }
+
+    // US09：GET /api/books/{id}/similar，其他賣家正在賣的同一本書（書名、作者、版次都相同），便宜的在前
+    @GetMapping("/{id}/similar")
+    public List<Book> getSimilarBooks(@PathVariable String id) {
+        List<Book> books = bookService.findSimilarBooks(id, currentUser.getOrNull());
+        books.forEach(this::hideContactFromGuest);
+        return books;
     }
 
     // US02：POST /api/books，用 multipart/form-data 送出表單與照片，欄位對應 BookForm。要登入，賣家就是登入者
@@ -48,5 +61,25 @@ public class BookController {
     public ResponseEntity<Book> addBook(@ModelAttribute BookForm form) throws IOException {
         Book newBook = bookService.addBook(form, currentUser.get());
         return ResponseEntity.status(HttpStatus.CREATED).body(newBook);
+    }
+
+    // FR-BK-06：PUT /api/books/{id}，欄位和刊登相同，照片沒選就沿用原本的。只有賣家本人（其他人 403），改完回「待審核」
+    @PutMapping("/{id}")
+    public Book updateBook(@PathVariable String id, @ModelAttribute BookForm form) throws IOException {
+        return bookService.updateBook(id, form, currentUser.get());
+    }
+
+    // US10：POST /api/books/{id}/delist，上架中 → 已下架。只有賣家本人（其他人 403）
+    @PostMapping("/{id}/delist")
+    public Book delistBook(@PathVariable String id) {
+        return bookService.delistBook(id, currentUser.get());
+    }
+
+    // 賣家的聯絡方式只給登入的人看（2026-12-22 Michael 決定，T13）。只改這次的回應，不會寫回資料庫
+    private void hideContactFromGuest(Book book) {
+        LoginUser viewer = currentUser.getOrNull();
+        if (viewer == null) {
+            book.setSellerContact(null);
+        }
     }
 }

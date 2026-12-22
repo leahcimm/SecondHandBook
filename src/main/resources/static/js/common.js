@@ -45,6 +45,15 @@ function deliveryText(book) {
     return book.shippingFee === 0 ? '校內面交／可寄送（免運費）' : `校內面交／可寄送（運費 ${book.shippingFee} 元）`;
 }
 
+// 「作者・版次」的文字，沒填的部分省略（T13）
+function authorEditionText(book) {
+    return [book.author, book.edition].filter(Boolean).join('・');
+}
+
+function bookDetailUrl(id) {
+    return 'book-detail.html?id=' + encodeURIComponent(id);
+}
+
 // 使用者輸入的文字放進 HTML 前先跳脫，避免 <script> 被執行（NFR-04）
 function escapeHtml(text) {
     if (text === null || text === undefined) return '';
@@ -168,7 +177,7 @@ async function api(path, options = {}) {
 }
 
 // ===== 購物車（存在瀏覽器，PLAN 技術決定） =====
-// 每一項是加入當下書的資料：{ id, title, author, price, sellerId, sellerName, shippable, shippingFee }
+// 每一項是加入當下書的資料：{ id, title, author, edition, price, sellerId, sellerName, shippable, shippingFee }
 // 賣家用 sellerId 分辨（T12），姓名可能重複。T04 存的舊項目沒有 sellerId，讀出來時直接略過。
 function getCart() {
     const cart = storageGet('cart', []);
@@ -191,13 +200,49 @@ function updateCartCount() {
 // 書籍狀態：只有管理員核准過的「上架中」可以加入購物車（T06，和後端 OrderService 一致）
 const ORDERABLE_BOOK_STATUSES = ['上架中'];
 
+// 購買按鈕（列表和詳細頁共用）：自己的書不顯示購買按鈕（US05 測試方法）。
+// 列表只會有「上架中」的書；其他狀態是詳細頁會遇到
+function cartButton(book) {
+    if (book.status === '保留中') return '<span class="text-muted"><i class="fas fa-lock"></i> 已保留，暫時不能購買</span>';
+    if (book.status === '已售出') return '<span class="text-muted"><i class="fas fa-check"></i> 已售出</span>';
+    if (currentUser && book.sellerId === currentUser.id) return '<span class="text-muted small">這是你刊登的書</span>';
+    if (!ORDERABLE_BOOK_STATUSES.includes(book.status)) return '';
+    if (!book.sellerId) return '<span class="text-muted small">沒有賣家資料，不能下單</span>';
+    if (getCart().some(item => item.id === book.id)) {
+        return '<a class="btn btn-outline-secondary btn-sm" href="cart.html"><i class="fas fa-check"></i> 已在購物車</a>';
+    }
+    return `<button class="btn btn-primary btn-sm add-to-cart" data-id="${escapeHtml(book.id)}">
+                <i class="fas fa-cart-plus"></i> 加入購物車</button>`;
+}
+
+function toCartItem(book) {
+    return {
+        id: book.id, title: book.title, author: book.author, edition: book.edition, price: book.price,
+        sellerId: book.sellerId, sellerName: book.sellerName, shippable: book.shippable, shippingFee: book.shippingFee
+    };
+}
+
+// 加入購物車，回傳有沒有加入。購物車已有同名書籍（不同賣家）時先提示（US04 註記）
+function addToCart(book) {
+    const cart = getCart();
+    const sameTitle = cart.find(item => item.title === book.title);
+    if (sameTitle && !confirm(`購物車已有同名書籍《${book.title}》（賣家：${sameTitle.sellerName}），仍要加入嗎？`)) {
+        return false;
+    }
+    cart.push(toCartItem(book));
+    saveCart(cart);
+    showAlert('message', 'success', `已加入購物車：《${book.title}》`);
+    return true;
+}
+
 // 書籍狀態的標籤顏色（我的刊登、審核頁用）
 const BOOK_STATUS_BADGE = {
     '待審核': 'bg-warning text-dark',
     '上架中': 'bg-success',
     '已退回': 'bg-danger',
     '保留中': 'bg-info text-dark',
-    '已售出': 'bg-secondary'
+    '已售出': 'bg-secondary',
+    '已下架': 'bg-dark'
 };
 
 function formatTime(time) {

@@ -8,6 +8,7 @@ import ntou.cs.secondhandbook.model.LoginUser;
 import ntou.cs.secondhandbook.repository.BookRepository;
 import ntou.cs.secondhandbook.service.BookService;
 import ntou.cs.secondhandbook.service.FileStorageService;
+import ntou.cs.secondhandbook.service.OrderService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -20,6 +21,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 // 對應需求文件 US02 / US03 的測試方法（不需要 MongoDB 就能跑）
@@ -31,6 +34,9 @@ class BookServiceTest {
 
     @Mock
     private FileStorageService fileStorageService;
+
+    @Mock
+    private OrderService orderService;
 
     @InjectMocks
     private BookService bookService;
@@ -44,6 +50,7 @@ class BookServiceTest {
     private BookForm validForm() {
         BookForm form = new BookForm();
         form.setTitle("資料結構");
+        form.setAuthor("Horowitz");
         form.setSubject("資料結構");
         form.setConditionGrade("良好");
         form.setPrice("250");
@@ -78,11 +85,13 @@ class BookServiceTest {
         when(repository.save(any(Book.class))).thenAnswer(inv -> inv.getArgument(0));
 
         BookForm form = validForm();
-        form.setAuthor("Horowitz");
+        form.setEdition(" 第 2 版 ");
         form.setCondition("有少量螢光筆畫記，無缺頁");
         Book book = bookService.addBook(form, SELLER);
 
         assertEquals("資料結構", book.getTitle());
+        assertEquals("Horowitz", book.getAuthor());
+        assertEquals("第 2 版", book.getEdition());
         assertEquals("良好", book.getConditionGrade());
         assertEquals("有少量螢光筆畫記，無缺頁", book.getCondition());
         assertEquals(250, book.getPrice());
@@ -101,6 +110,22 @@ class BookServiceTest {
         BookForm form = validForm();
         form.setTitle("  ");
         assertRejected(form, "請填寫書名");
+    }
+
+    @Test
+    void 作者留白_拒絕刊登() {
+        BookForm form = validForm();
+        form.setAuthor(" ");
+        assertRejected(form, "請填寫作者");
+    }
+
+    @Test
+    void 版次沒填_刊登成功_存成null() throws Exception {
+        when(fileStorageService.storeFile(any())).thenReturn("abc_cover.jpg");
+        when(repository.save(any(Book.class))).thenAnswer(inv -> inv.getArgument(0));
+        BookForm form = validForm();
+        form.setEdition("  ");
+        assertNull(bookService.addBook(form, SELLER).getEdition());
     }
 
     @Test
@@ -293,7 +318,7 @@ class BookServiceTest {
         b.setSellerId(SELLER.id());
         b.setStatus(status);
         lenient().when(repository.findById(id)).thenReturn(java.util.Optional.of(b));
-        lenient().when(repository.save(any(Book.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(repository.reviewIf(eq(id), eq("待審核"), any(), any(), any())).thenReturn(1L);
         return b;
     }
 
@@ -305,7 +330,8 @@ class BookServiceTest {
 
         assertEquals("上架中", approved.getStatus());
         assertNotNull(approved.getReviewedAt());
-        verify(repository).save(approved);
+        verify(repository).reviewIf(eq("b1"), eq("待審核"), eq("上架中"), isNull(), any());
+        verify(repository, never()).save(any()); // 整份存回去會蓋掉賣家剛改的內容
         // 列表查的就是「上架中」，所以核准後買家找得到（列表的查詢見上面 US03 的測試）
         when(repository.findByStatus("上架中")).thenReturn(List.of(approved));
         assertEquals(List.of(approved), bookService.findBooks(null, null, null, null));
@@ -339,18 +365,25 @@ class BookServiceTest {
             assertEquals("請填寫退回原因", ex.getMessage());
         }
         assertEquals("待審核", b.getStatus());
-        verify(repository, never()).save(any());
+        verify(repository, never()).reviewIf(any(), any(), any(), any(), any());
     }
 
     @Test
     void 只有待審核的書能核准或退回() {
-        for (String status : new String[]{"上架中", "已退回", "保留中", "已售出"}) {
+        for (String status : new String[]{"上架中", "已退回", "保留中", "已售出", "已下架"}) {
             Book b = stored("b1", status);
             assertThrows(InvalidBookException.class, () -> bookService.approve("b1"));
             assertThrows(InvalidBookException.class, () -> bookService.reject("b1", "原因"));
             assertEquals(status, b.getStatus());
         }
-        verify(repository, never()).save(any());
+        verify(repository, never()).reviewIf(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void 核准時狀態剛好被改掉_回400() {
+        stored("b1", "待審核");
+        when(repository.reviewIf(any(), any(), any(), any(), any())).thenReturn(0L);
+        assertThrows(InvalidBookException.class, () -> bookService.approve("b1"));
     }
 
     @Test

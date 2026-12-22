@@ -15,6 +15,7 @@ public class Book {
     public static final String STATUS_RESERVED = "保留中"; // 賣家接受訂單後，其他人不能下單
     public static final String STATUS_SOLD = "已售出";     // 買家確認收到後
     public static final String STATUS_REJECTED = "已退回"; // 管理員退回（US07），買家看不到，賣家看得到原因
+    public static final String STATUS_DELISTED = "已下架"; // 賣家自己下架（US10），買家看不到，修改後可重新送審
 
     // 書況五級（由新到舊），刊登時必選一個；排序「依書況」也照這個順序
     public static final List<String> CONDITION_GRADES = List.of("全新", "近全新", "良好", "普通", "有缺損");
@@ -22,7 +23,8 @@ public class Book {
     @Id
     private String id;
     private String title;        // 書名（必填）
-    private String author;       // 作者
+    private String author;       // 作者（必填；T13 以前刊登的書可能是 null）
+    private String edition;      // 版次（選填，例如「第 4 版」），沒填是 null
     private String subject;      // 科目（必填）
     private String conditionGrade; // 書況等級（必選，CONDITION_GRADES 其中一個）
     private String condition;    // 書況描述（選填，補充等級以外的細節）
@@ -62,6 +64,14 @@ public class Book {
 
     public void setAuthor(String author) {
         this.author = author;
+    }
+
+    public String getEdition() {
+        return edition;
+    }
+
+    public void setEdition(String edition) {
+        this.edition = edition;
     }
 
     public String getSubject() {

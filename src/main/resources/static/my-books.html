@@ -16,7 +16,7 @@
 <!-- 我的刊登（T06）：賣家看自己刊登的每一本書和狀態。被管理員退回的書會顯示退回原因（US07）。 -->
 <div class="container" style="max-width: 860px;">
     <h1 class="h3 mb-3">我的刊登</h1>
-    <p class="text-muted small">新刊登的書是「待審核」，管理員核准後變成「上架中」，買家才看得到、才能下單。</p>
+    <p class="text-muted small">新刊登或修改過的書是「待審核」，管理員核准後變成「上架中」，買家才看得到、才能下單。</p>
     <div id="message"></div>
     <div id="bookList"></div>
 </div>
@@ -36,8 +36,53 @@
         if (book.status === '上架中') {
             return '<div class="small text-muted">已在書籍列表上，買家可以下單。</div>';
         }
+        if (book.status === '保留中') {
+            return '<div class="small text-muted">已接受一筆訂單，書保留給那位買家。</div>';
+        }
+        if (book.status === '已下架') {
+            return '<div class="small text-muted">買家看不到這本書。想重新上架，請按「修改」並儲存，審核通過後就會上架。</div>';
+        }
         return '';
     }
+
+    // 能按的按鈕（US10、FR-BK-06）。保留中的書也顯示「下架」，按了後端會說明要先處理訂單
+    function actionButtons(book) {
+        const buttons = [];
+        if (['待審核', '上架中', '已退回', '已下架'].includes(book.status)) {
+            buttons.push(`<a class="btn btn-outline-primary btn-sm edit-book" href="sell.html?id=${encodeURIComponent(book.id)}">
+                <i class="fas fa-edit"></i> 修改</a>`);
+        }
+        if (book.status === '上架中' || book.status === '保留中') {
+            buttons.push(`<button class="btn btn-outline-danger btn-sm delist-book" data-id="${escapeHtml(book.id)}"
+                data-title="${escapeHtml(book.title)}" data-status="${escapeHtml(book.status)}">
+                <i class="fas fa-arrow-down"></i> 下架</button>`);
+        }
+        return buttons.join(' ');
+    }
+
+    async function loadBooks() {
+        try {
+            renderBooks(await api('/api/books/mine'));
+        } catch (error) {
+            document.getElementById('bookList').innerHTML =
+                `<div class="alert alert-danger">無法載入你的刊登：${escapeHtml(error.message)}</div>`;
+        }
+    }
+
+    document.getElementById('bookList').addEventListener('click', async function (e) {
+        const button = e.target.closest('.delist-book');
+        if (!button) return;
+        const { id, title, status } = button.dataset;
+        if (status === '上架中' && !confirm(`確定要下架《${title}》嗎？還沒回覆的訂單會自動拒絕。`)) return;
+        button.disabled = true;
+        try {
+            await api(`/api/books/${encodeURIComponent(id)}/delist`, { method: 'POST' });
+            showAlert('message', 'success', `已下架《${title}》。`);
+        } catch (error) {
+            showAlert('message', 'danger', `下架失敗：${error.message}`);
+        }
+        loadBooks();
+    });
 
     function renderBooks(books) {
         const list = document.getElementById('bookList');
@@ -51,12 +96,14 @@
                     <img src="${escapeHtml(book.imageUrl)}" alt="書籍照片" class="thumb">
                     <div class="flex-grow-1">
                         <div class="d-flex flex-wrap justify-content-between gap-2">
-                            <h2 class="h5 mb-1">${escapeHtml(book.title)}</h2>
+                            <h2 class="h5 mb-1"><a class="text-decoration-none" href="${bookDetailUrl(book.id)}">${escapeHtml(book.title)}</a></h2>
                             <span class="badge ${BOOK_STATUS_BADGE[book.status] || 'bg-secondary'} book-status align-self-start">${escapeHtml(book.status)}</span>
                         </div>
+                        <p class="mb-1 small">${escapeHtml(authorEditionText(book))}</p>
                         <p class="mb-1 small">${escapeHtml(book.subject)}・書況：${escapeHtml(book.conditionGrade)}・NT$ ${book.price}</p>
                         <p class="mb-2 small text-muted">刊登時間：${escapeHtml(formatTime(book.createdAt))}</p>
                         ${statusNote(book)}
+                        <div class="mt-2">${actionButtons(book)}</div>
                     </div>
                 </div>
             </div>`).join('');
@@ -69,17 +116,14 @@
             return;
         }
         // 從刊登頁成功跳過來（US02），提醒要等審核（US07）
-        if (new URLSearchParams(window.location.search).get('posted') === '1') {
-            showAlert('message', 'success', '刊登成功！書籍狀態為「待審核」，管理員核准後才會出現在書籍列表。');
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('posted') === '1' || params.get('edited') === '1') {
+            showAlert('message', 'success',
+                `${params.has('edited') ? '修改' : '刊登'}成功！書籍狀態為「待審核」，管理員核准後才會出現在書籍列表。`);
             document.querySelector('#message .alert').id = 'successMessage';
             history.replaceState(null, '', 'my-books.html');
         }
-        try {
-            renderBooks(await api('/api/books/mine'));
-        } catch (error) {
-            document.getElementById('bookList').innerHTML =
-                `<div class="alert alert-danger">無法載入你的刊登：${escapeHtml(error.message)}</div>`;
-        }
+        loadBooks();
     });
 </script>
 </body>

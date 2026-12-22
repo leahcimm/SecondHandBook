@@ -132,16 +132,17 @@
             bookElement.className = 'col-sm-6 col-lg-4 mb-4';
             bookElement.innerHTML = `
                 <div class="card book-card">
-                    <div class="book-image-container">
-                        <img src="${escapeHtml(book.imageUrl)}" alt="書籍照片" class="book-image">
-                    </div>
+                    <a class="book-image-container" href="${bookDetailUrl(book.id)}" tabindex="-1" aria-hidden="true">
+                        <img src="${escapeHtml(book.imageUrl)}" alt="" class="book-image">
+                    </a>
                     <div class="card-body">
-                        <h5 class="card-title">${escapeHtml(book.title)}</h5>
+                        <h5 class="card-title"><a class="text-decoration-none book-link" href="${bookDetailUrl(book.id)}">${escapeHtml(book.title)}</a></h5>
                         <span class="badge bg-info text-dark mb-2">${escapeHtml(book.subject)}</span>
                         ${book.conditionGrade ? `<span class="badge bg-success mb-2" title="${escapeHtml(conditionDescription(book.conditionGrade))}">書況：${escapeHtml(book.conditionGrade)}</span>` : ''}
                         <span class="badge bg-warning text-dark mb-2">${escapeHtml(book.status)}</span>
                         <p class="price mb-2">NT$ ${book.price}</p>
                         ${book.author ? `<p class="card-text mb-1">作者：${escapeHtml(book.author)}</p>` : ''}
+                        ${book.edition ? `<p class="card-text mb-1">版次：${escapeHtml(book.edition)}</p>` : ''}
                         ${book.condition ? `<p class="card-text condition mb-1">書況說明：${escapeHtml(book.condition)}</p>` : ''}
                         <p class="card-text small mb-1"><i class="fas fa-truck"></i> ${escapeHtml(deliveryText(book))}</p>
                         ${book.sellerName ? `<p class="card-text text-muted small mb-0">賣家：${escapeHtml(book.sellerName)}</p>` : ''}
@@ -152,42 +153,11 @@
         });
     }
 
-    // 卡片下方的按鈕：自己的書不顯示購買按鈕（US05 測試方法）。
-    // T06 起列表只會有「上架中」的書；保留中、已售出的判斷留著，以防單本書的資料比列表新
-    function cartButton(book) {
-        if (book.status === '保留中') return '<span class="text-muted"><i class="fas fa-lock"></i> 已保留，暫時不能購買</span>';
-        if (book.status === '已售出') return '<span class="text-muted"><i class="fas fa-check"></i> 已售出</span>';
-        if (!ORDERABLE_BOOK_STATUSES.includes(book.status)) return '';
-        if (!book.sellerId) return '<span class="text-muted small">沒有賣家資料，不能下單</span>';
-        if (currentUser && book.sellerId === currentUser.id) return '<span class="text-muted small">這是你刊登的書</span>';
-        if (getCart().some(item => item.id === book.id)) {
-            return '<a class="btn btn-outline-secondary btn-sm" href="cart.html"><i class="fas fa-check"></i> 已在購物車</a>';
-        }
-        return `<button class="btn btn-primary btn-sm add-to-cart" data-id="${escapeHtml(book.id)}">
-                    <i class="fas fa-cart-plus"></i> 加入購物車</button>`;
-    }
-
-    function addToCart(book) {
-        const cart = getCart();
-        // 購物車已有同名書籍（不同賣家）時先提示（US04 註記）
-        const sameTitle = cart.find(item => item.title === book.title);
-        if (sameTitle && !confirm(`購物車已有同名書籍《${book.title}》（賣家：${sameTitle.sellerName}），仍要加入嗎？`)) {
-            return;
-        }
-        cart.push({
-            id: book.id, title: book.title, author: book.author, price: book.price,
-            sellerId: book.sellerId, sellerName: book.sellerName, shippable: book.shippable, shippingFee: book.shippingFee
-        });
-        saveCart(cart);
-        showAlert('message', 'success', `已加入購物車：《${book.title}》`);
-        renderBooks(lastBooks, lastFiltered);
-    }
-
     document.getElementById('bookList').addEventListener('click', function (e) {
         const button = e.target.closest('.add-to-cart');
         if (!button) return;
         const book = lastBooks.find(b => b.id === button.dataset.id);
-        if (book) addToCart(book);
+        if (book && addToCart(book)) renderBooks(lastBooks, lastFiltered);
     });
 
     document.getElementById('searchForm').addEventListener('submit', function (e) {

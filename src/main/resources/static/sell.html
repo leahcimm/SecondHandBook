@@ -17,7 +17,8 @@
 <nav id="navbar"></nav>
 
 <div class="container" style="max-width: 720px;">
-    <h1 class="h3 mb-3">刊登書籍</h1>
+    <!-- 刊登和修改共用這一頁：網址有 ?id= 就是修改（FR-BK-06） -->
+    <h1 class="h3 mb-3" id="pageTitle">刊登書籍</h1>
     <p class="text-muted small" id="reviewNotice"><i class="fas fa-info-circle"></i> 刊登後要等管理員審核通過，書才會出現在書籍列表。審核結果可以在「我的刊登」查看。</p>
     <div id="serverError"></div>
 
@@ -28,8 +29,14 @@
             <div class="invalid-feedback">請填寫書名</div>
         </div>
         <div class="mb-3">
-            <label for="author" class="form-label">作者</label>
+            <label for="author" class="form-label">作者 <span class="text-danger">*</span></label>
             <input type="text" class="form-control" id="author" name="author">
+            <div class="invalid-feedback">請填寫作者</div>
+        </div>
+        <div class="mb-3">
+            <label for="edition" class="form-label">版次</label>
+            <input type="text" class="form-control" id="edition" name="edition" maxlength="50" placeholder="例如：第 4 版">
+            <small class="form-text text-muted">選填。教科書不同版次內容可能不同，填了買家比較好確認。</small>
         </div>
         <div class="mb-3">
             <label for="subject" class="form-label">科目 <span class="text-danger">*</span></label>
@@ -71,15 +78,15 @@
             </div>
         </div>
         <div class="mb-3">
-            <label for="image" class="form-label">書籍照片 <span class="text-danger">*</span></label>
+            <label for="image" class="form-label">書籍照片 <span class="text-danger" id="imageRequired">*</span></label>
             <input type="file" class="form-control" id="image" name="image" accept="image/jpeg,image/png,image/webp">
             <div class="invalid-feedback" id="imageError">請上傳書籍照片</div>
-            <small class="form-text text-muted">JPG、PNG、WEBP，單張不超過 10MB</small>
+            <small class="form-text text-muted">JPG、PNG、WEBP，單張不超過 10MB<span id="imageKeepHint" hidden>。沒選新照片就沿用原本的照片</span></small>
             <div class="mt-2"><img id="preview" alt="照片預覽" class="img-thumbnail"></div>
         </div>
         <p class="text-muted small mb-3" id="sellerInfo"></p>
-        <button type="submit" class="btn btn-primary">送出刊登</button>
-        <a href="index.html" class="btn btn-secondary">取消</a>
+        <button type="submit" class="btn btn-primary" id="submitButton">送出刊登</button>
+        <a href="index.html" id="cancelLink" class="btn btn-secondary">取消</a>
     </form>
 </div>
 
@@ -88,6 +95,10 @@
 <script>
     const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB
     const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+    const editId = new URLSearchParams(window.location.search).get('id');
+    const submitText = editId ? '儲存並重新送審' : '送出刊登';
+    let originalImageUrl = null;
 
     function setError(id, message) {
         const input = document.getElementById(id);
@@ -107,6 +118,10 @@
         let ok = true;
         if (!document.getElementById('title').value.trim()) {
             setError('title', '請填寫書名');
+            ok = false;
+        }
+        if (!document.getElementById('author').value.trim()) {
+            setError('author', '請填寫作者');
             ok = false;
         }
         if (!document.getElementById('subject').value) {
@@ -137,8 +152,10 @@
         }
         const image = document.getElementById('image').files[0];
         if (!image) {
-            setError('image', '請上傳書籍照片');
-            ok = false;
+            if (!editId) {
+                setError('image', '請上傳書籍照片');
+                ok = false;
+            }
         } else if (!ALLOWED_TYPES.includes(image.type)) {
             setError('image', '照片格式只接受 JPG、PNG、WEBP');
             ok = false;
@@ -160,6 +177,8 @@
         if (file && file.type.startsWith('image/')) {
             preview.src = URL.createObjectURL(file);
             preview.style.display = 'block';
+        } else if (originalImageUrl) {
+            preview.src = originalImageUrl;
         } else {
             preview.style.display = 'none';
         }
@@ -177,25 +196,58 @@
         submitButton.disabled = true;
         submitButton.textContent = '送出中...';
 
-        // 按下送出時，把表單打包送到 /api/books；沒登入或登入過期時 api() 會帶去登入頁
-        api('/api/books', {
-            method: 'POST',
+        // 按下送出時，把表單打包送到 /api/books（修改是 PUT /api/books/{id}）；沒登入或登入過期時 api() 會帶去登入頁
+        api(editId ? '/api/books/' + encodeURIComponent(editId) : '/api/books', {
+            method: editId ? 'PUT' : 'POST',
             body: formData
         })
             .then(() => {
-                // 刊登後要等管理員核准才會出現在列表（US07），所以帶去「我的刊登」看狀態
-                window.location.href = 'my-books.html?posted=1';
+                // 刊登或修改後要等管理員核准才會出現在列表（US07），所以帶去「我的刊登」看狀態
+                window.location.href = editId ? 'my-books.html?edited=1' : 'my-books.html?posted=1';
             })
             .catch(error => {
                 console.error('Error:', error);
                 document.getElementById('serverError').innerHTML =
-                    '<div class="alert alert-danger">刊登失敗：' + escapeHtml(error.message) + '</div>';
+                    '<div class="alert alert-danger">' + (editId ? '修改' : '刊登') + '失敗：' + escapeHtml(error.message) + '</div>';
             })
             .finally(() => {
                 submitButton.disabled = false;
-                submitButton.textContent = '送出刊登';
+                submitButton.textContent = submitText;
             });
     });
+
+    // 修改：把原本的資料填進表單。不是自己的書、保留中或已售出的書不讓他填
+    async function loadBookForEdit(user) {
+        document.title = '海大二手書交易平台｜修改書籍';
+        document.getElementById('pageTitle').textContent = '修改書籍';
+        document.getElementById('submitButton').textContent = submitText;
+        document.getElementById('cancelLink').href = 'my-books.html';
+        document.getElementById('imageRequired').hidden = true;
+        document.getElementById('imageKeepHint').hidden = false;
+        const form = document.getElementById('bookForm');
+        const notice = document.getElementById('reviewNotice');
+        try {
+            const book = await api('/api/books/' + encodeURIComponent(editId));
+            if (book.sellerId !== user.id) throw new Error('只有這本書的賣家可以修改');
+            if (book.status === '保留中' || book.status === '已售出') throw new Error(`「${book.status}」的書不能修改`);
+            notice.textContent = '修改後書會回到「待審核」，管理員核准後才會再出現在書籍列表。'
+                + (book.status === '上架中' ? '還沒回覆的訂單會自動拒絕，因為買家是依照原本的資料下單。' : '');
+            ['title', 'author', 'edition', 'subject', 'conditionGrade', 'condition', 'price', 'shippingFee'].forEach(name => {
+                document.getElementById(name).value = book[name] ?? '';
+            });
+            document.getElementById('shippable').checked = book.shippable;
+            document.getElementById('shippingFeeGroup').style.display = book.shippable ? 'block' : 'none';
+            originalImageUrl = book.imageUrl;
+            const preview = document.getElementById('preview');
+            preview.src = originalImageUrl;
+            preview.style.display = 'block';
+        } catch (error) {
+            notice.hidden = true;
+            form.hidden = true;
+            document.getElementById('serverError').innerHTML =
+                `<div class="alert alert-danger">無法修改：${escapeHtml(error.message)} <a href="my-books.html">回我的刊登</a></div>`;
+        }
+    }
 
     document.addEventListener('DOMContentLoaded', async function () {
         // 刊登要登入，沒登入直接帶去登入頁，不讓使用者填完才發現
@@ -206,9 +258,10 @@
         }
         // 賣家姓名和聯絡方式從帳號帶入（T05 Michael 決定），這裡只告訴使用者會顯示什麼
         document.getElementById('sellerInfo').textContent =
-            `賣家資料會從你的帳號帶入，列表上顯示：${user.name}（聯絡方式：${user.contact}）`;
+            `賣家資料會從你的帳號帶入：${user.name}（聯絡方式：${user.contact}，登入的人在書籍詳細頁才看得到）`;
         fillSubjectOptions(document.getElementById('subject'));
         fillConditionOptions(document.getElementById('conditionGrade'), true);
+        if (editId) await loadBookForEdit(user);
     });
 </script>
 </body>

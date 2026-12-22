@@ -69,6 +69,9 @@ public class OrderService {
             if (Book.STATUS_PENDING.equals(book.getStatus()) || Book.STATUS_REJECTED.equals(book.getStatus())) {
                 throw new InvalidOrderException("《" + book.getTitle() + "》還沒通過審核，不能下單");
             }
+            if (Book.STATUS_DELISTED.equals(book.getStatus())) {
+                throw new InvalidOrderException("《" + book.getTitle() + "》已被賣家下架，不能下單");
+            }
             if (!ORDERABLE_BOOK_STATUSES.contains(book.getStatus())) {
                 throw new InvalidOrderException("《" + book.getTitle() + "》已被保留或售出，不能下單");
             }
@@ -197,16 +200,29 @@ public class OrderService {
             if (other.getId() == null || other.getId().equals(accepted.getId())) {
                 continue;
             }
-            String titles = other.getItems().stream()
-                    .filter(item -> bookIds.contains(item.getBookId()))
-                    .map(item -> "《" + item.getTitle() + "》")
-                    .distinct()
-                    .reduce((a, b) -> a + "、" + b)
-                    .orElse("");
-            // 改到 0 筆代表買家剛好取消了，不用再拒絕
-            orderRepository.rejectIf(other.getId(), Order.STATUS_WAITING_SELLER, Order.STATUS_REJECTED,
-                    Order.AUTO_REJECT_REASON_PREFIX + titles, LocalDateTime.now());
+            autoReject(other, bookIds, Order.AUTO_REJECT_REASON_PREFIX);
         }
+    }
+
+    // 賣家下架或修改書籍時（T13）：含有這本書、還在「待賣家回覆」的訂單自動拒絕。
+    // 要先把書改成不是「上架中」再呼叫，這樣賣家不可能同時又接受這些訂單
+    void rejectWaitingOrdersForBook(String bookId, String reasonPrefix) {
+        List<String> bookIds = List.of(bookId);
+        orderRepository.findByStatusAndItemsBookIdIn(Order.STATUS_WAITING_SELLER, bookIds)
+                .forEach(order -> autoReject(order, bookIds, reasonPrefix));
+    }
+
+    // 拒絕原因＝reasonPrefix＋這筆訂單裡屬於 bookIds 的書名
+    private void autoReject(Order order, List<String> bookIds, String reasonPrefix) {
+        String titles = order.getItems().stream()
+                .filter(item -> bookIds.contains(item.getBookId()))
+                .map(item -> "《" + item.getTitle() + "》")
+                .distinct()
+                .reduce((a, b) -> a + "、" + b)
+                .orElse("");
+        // 改到 0 筆代表買家剛好取消了，不用再拒絕
+        orderRepository.rejectIf(order.getId(), Order.STATUS_WAITING_SELLER, Order.STATUS_REJECTED,
+                reasonPrefix + titles, LocalDateTime.now());
     }
 
     // 拒絕：訂單 → 已拒絕。書在待賣家回覆時沒被保留，所以不用動

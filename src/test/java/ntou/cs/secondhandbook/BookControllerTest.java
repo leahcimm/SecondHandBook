@@ -119,6 +119,36 @@ class BookControllerTest {
         mockMvc.perform(get("/api/books")).andExpect(status().isOk());
     }
 
+    // ===== T13 =====
+
+    @Test
+    void 沒登入不能修改和下架_回401() throws Exception {
+        mockMvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/api/books/b1").param("title", "x"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/books/b1/delist"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(bookService);
+    }
+
+    @Test
+    void 賣家聯絡方式_登入才看得到() throws Exception {
+        when(bookService.getBookById(eq("b1"), any())).thenAnswer(inv -> withContact());
+        when(bookService.findBooks(any(), any(), any(), any())).thenAnswer(inv -> List.of(withContact()));
+        when(bookService.findSimilarBooks(eq("b1"), any())).thenAnswer(inv -> List.of(withContact()));
+
+        mockMvc.perform(get("/api/books/b1")).andExpect(jsonPath("$.sellerContact").isEmpty());
+        mockMvc.perform(get("/api/books")).andExpect(jsonPath("$[0].sellerContact").isEmpty());
+        mockMvc.perform(get("/api/books/b1/similar")).andExpect(jsonPath("$[0].sellerContact").isEmpty());
+        mockMvc.perform(get("/api/books/b1").with(user(new AccountDetails(SELLER, null))))
+                .andExpect(jsonPath("$.sellerContact").value("IG 阿明"));
+    }
+
+    private static Book withContact() {
+        Book b = new Book();
+        b.setSellerContact("IG 阿明");
+        return b;
+    }
+
     // ===== T06 =====
 
     @Test

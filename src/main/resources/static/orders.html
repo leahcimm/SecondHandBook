@@ -82,7 +82,7 @@
                 </div>
                 <div class="card-body">
                     <ul class="mb-2">
-                        ${order.items.map(item => `<li>《${escapeHtml(item.title)}》 NT$ ${item.price}</li>`).join('')}
+                        ${order.items.map(item => `<li>《${escapeHtml(item.title)}》${item.edition ? `（${escapeHtml(item.edition)}）` : ''} NT$ ${item.price}</li>`).join('')}
                     </ul>
                     <p class="mb-2">交付方式：${escapeHtml(order.deliveryMethod)}
                         ${order.deliveryMethod === '寄送' ? `（運費 ${order.shippingFee} 元）` : ''}

@@ -29,6 +29,8 @@
 <script>
     // 每位賣家選的交付方式，重畫畫面時保留
     const deliveryChoice = {};
+    // 目前不能購買的書（已下架、修改後重新審核、被保留或售出）
+    const unavailable = new Set();
 
     // 依賣家的使用者編號分組（姓名可能重複），保留加入購物車的順序
     function groupBySeller(cart) {
@@ -77,7 +79,8 @@
                     ${items.map(item => `
                         <li class="list-group-item d-flex justify-content-between align-items-center">
                             <div>
-                                《${escapeHtml(item.title)}》${item.author ? `<span class="text-muted small">${escapeHtml(item.author)}</span>` : ''}
+                                <a class="text-decoration-none" href="${bookDetailUrl(item.id)}">《${escapeHtml(item.title)}》</a><span class="text-muted small">${escapeHtml(authorEditionText(item))}</span>
+                                ${unavailable.has(item.id) ? '<div class="small text-danger item-unavailable">這本書目前不能購買，請先移除</div>' : ''}
                                 <div class="small text-muted">${escapeHtml(deliveryText(item))}</div>
                             </div>
                             <div class="text-nowrap">
@@ -161,12 +164,40 @@
         }
     });
 
+    // 購物車存的是加入當下的資料，賣家之後可能改價格或下架（T13），所以打開頁面時向後端更新一次
+    async function refreshCart() {
+        const latest = new Map();
+        await Promise.all(getCart().map(async item => {
+            try {
+                const response = await fetch('/api/books/' + encodeURIComponent(item.id));
+                if (response.ok) {
+                    const book = await response.json();
+                    latest.set(item.id, toCartItem(book));
+                    if (!ORDERABLE_BOOK_STATUSES.includes(book.status)) unavailable.add(item.id);
+                } else if (response.status === 404) {
+                    unavailable.add(item.id);
+                }
+            } catch (e) {
+                // 連不上時先顯示原本的資料，送出訂單時後端還會再檢查
+            }
+        }));
+        const before = getCart();
+        const priceChanged = before.filter(item => latest.has(item.id) && latest.get(item.id).price !== item.price);
+        saveCart(before.map(item => latest.get(item.id) || item));
+        renderCart();
+        if (priceChanged.length > 0) {
+            showAlert('message', 'warning', '賣家改過價格，已更新：' + priceChanged.map(item =>
+                `《${item.title}》${item.price} 元 → ${latest.get(item.id).price} 元`).join('、'));
+        }
+    }
+
     // 購物車存在瀏覽器，沒登入也看得到；送出訂單時沒登入，api() 會帶去登入頁，書仍留在購物車
     document.addEventListener('DOMContentLoaded', function () {
         renderNavbar();
         // 存回去一次，把 T04 留下、沒有賣家編號的舊項目清掉
         saveCart(getCart());
         renderCart();
+        refreshCart();
     });
 </script>
 </body>

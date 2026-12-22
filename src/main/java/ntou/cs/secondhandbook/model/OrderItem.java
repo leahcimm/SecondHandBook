@@ -1,10 +1,11 @@
 package ntou.cs.secondhandbook.model;
 
-// 訂單裡的一本書。下單當下把書名、價格、運費記下來，之後賣家改書價也不影響這筆訂單
+// 訂單裡的一本書。下單當下把書名、版次、價格、運費記下來，之後賣家改書價也不影響這筆訂單
 public class OrderItem {
 
     private String bookId;
     private String title;
+    private String edition;           // 版次；沒填或舊訂單是 null
     private int price;
     private Integer shippingFee;      // 這本書的運費；不可寄送時為 null
     private String bookStatusBefore;  // 賣家接受前書的狀態；取消時還原成這個（例如「待審核」不會被跳過）
@@ -15,6 +16,7 @@ public class OrderItem {
     public OrderItem(Book book) {
         this.bookId = book.getId();
         this.title = book.getTitle();
+        this.edition = book.getEdition();
         this.price = book.getPrice();
         this.shippingFee = book.getShippingFee();
     }
@@ -33,6 +35,14 @@ public class OrderItem {
 
     public void setTitle(String title) {
         this.title = title;
+    }
+
+    public String getEdition() {
+        return edition;
+    }
+
+    public void setEdition(String edition) {
+        this.edition = edition;
     }
 
     public int getPrice() {

@@ -6,10 +6,11 @@ import org.springframework.data.mongodb.repository.Query;
 import org.springframework.data.mongodb.repository.Update;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Repository
-public interface BookRepository extends MongoRepository<Book, String> {
+public interface BookRepository extends MongoRepository<Book, String>, BookRepositoryCustom {
 
     // Spring Data 會依方法名稱自動產生查詢，不用自己寫 SQL / Mongo 語法
     // 排序與書況篩選在 BookService 處理（書況要照等級順序排，資料庫只會照字排）
@@ -30,4 +31,9 @@ public interface BookRepository extends MongoRepository<Book, String> {
     @Query("{ '_id': ?0, 'status': ?1 }")
     @Update("{ '$set': { 'status': ?2 } }")
     long changeStatusIf(String id, String expected, String next);
+
+    // 管理員核准或退回用（US07）：同時寫上退回原因（核准時是 null）和審核時間
+    @Query("{ '_id': ?0, 'status': ?1 }")
+    @Update("{ '$set': { 'status': ?2, 'rejectReason': ?3, 'reviewedAt': ?4 } }")
+    long reviewIf(String id, String expected, String next, String rejectReason, LocalDateTime reviewedAt);
 }
