@@ -19,7 +19,7 @@
 |---|---|---|
 | 需求文件 0.5 | [HackMD](https://hackmd.io/@JG5S7CRvTyC3YMMPTVlj2A/r1RLAnxqze) | `docs/iteration3/需求文件.md`、`需求文件.pdf` |
 | 設計文件 0.4 | [HackMD](https://hackmd.io/8I284acdS_-CJk8TuII-mQ) | `docs/iteration3/設計文件.md`、`設計文件.pdf` |
-| 測試文件 0.6 | HackMD 網址待補 | `docs/iteration3/測試文件.md`、`測試文件.pdf` |
+| 測試文件 0.6 | [HackMD](https://hackmd.io/CHR_FMERRZ-9vpbDO9jVRw) | `docs/iteration3/測試文件.md`、`測試文件.pdf` |
 | 使用者故事地圖 | [Miro](https://miro.com/app/board/uXjVEcYsoOo=/?share_link_id=915811621196) | `docs/lab1/`（Lab 1 版本） |
 | 專案看板 | [Trello](https://trello.com/b/hiVszH61) | — |
 | 影片 | [Iteration 1](https://youtu.be/OoV9Ew2TyBw)、[Iteration 2](https://youtu.be/p9iTYCeeC3M)、Iteration 3（網址待補） | — |
