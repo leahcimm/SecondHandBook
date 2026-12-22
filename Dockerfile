@@ -19,6 +19,8 @@ RUN useradd --system --no-create-home appuser
 # 套件和程式分開放，啟動比直接執行整包 jar 快
 COPY --from=build /build/extracted/ ./
 USER appuser
+# 程式用機器的當地時間記錄和顯示時間，雲端主機預設是 UTC，要設成台灣時區
+ENV TZ=Asia/Taipei
 # 免費方案只有 512MB 記憶體和 0.1 顆 CPU：限制 heap，並用啟動較快、較省記憶體的 JVM 設定
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=50 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k"
 # Render 會用 PORT 環境變數指定連接埠；沒指定時是 8080
