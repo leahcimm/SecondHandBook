@@ -230,9 +230,10 @@
         const button = e.target.closest('.order-action');
         if (!button) return;
         const action = button.dataset.action;
-        if ((action === 'reject' || action === 'cancel') && !confirm(`確定要${ACTION_TEXT[action]}這筆訂單嗎？`)) {
-            return;
-        }
+        // 拒絕、取消、確認收到都不能復原，先問一次
+        const question = action === 'confirm' ? '確定已經收到書了嗎？確認後訂單就完成，不能再取消。'
+            : action === 'accept' ? '' : `確定要${ACTION_TEXT[action]}這筆訂單嗎？`;
+        if (question && !confirm(question)) return;
         button.disabled = true;
         try {
             const order = await api(`/api/orders/${encodeURIComponent(button.dataset.id)}/${action}`, { method: 'POST' });
