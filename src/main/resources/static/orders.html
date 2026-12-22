@@ -14,18 +14,56 @@
     <h1 class="h3 mb-3">我的訂單</h1>
 
     <ul class="nav nav-tabs mb-3">
-        <li class="nav-item"><button class="nav-link active" data-role="buyer" id="tabBuyer">我買的</button></li>
-        <li class="nav-item"><button class="nav-link" data-role="seller" id="tabSeller">我賣的</button></li>
+        <li class="nav-item"><button class="nav-link active" data-role="buyer" id="tabBuyer">我買的 <span class="badge bg-danger tab-unread"></span></button></li>
+        <li class="nav-item"><button class="nav-link" data-role="seller" id="tabSeller">我賣的 <span class="badge bg-danger tab-unread"></span></button></li>
     </ul>
 
     <div id="message"></div>
     <div id="orderList"></div>
 </div>
 
+<!-- US06 訂單對話視窗 -->
+<div class="modal fade" id="chatModal" tabindex="-1" aria-labelledby="chatTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h2 class="modal-title h5" id="chatTitle"></h2>
+                    <div class="small text-muted" id="chatOrder"></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+            </div>
+            <div class="px-3 pt-3">
+                <div class="alert alert-warning py-2 mb-0 small" id="chatTips">
+                    <div><i class="fas fa-map-marker-alt"></i> 面交地點建議：圖書館門口、學生餐廳等校內公共場所。</div>
+                    <div><i class="fas fa-exclamation-triangle"></i> 請勿在收到書之前先付款。</div>
+                </div>
+            </div>
+            <div class="modal-body" id="chatBody" style="min-height: 200px;" aria-live="polite"></div>
+            <div class="modal-footer d-block">
+                <div class="small text-danger mb-2" id="chatLoadError" role="alert"></div>
+                <div class="small text-danger mb-2" id="chatError" role="alert"></div>
+                <div class="small text-muted" id="chatClosed" hidden></div>
+                <form id="chatForm">
+                    <label class="visually-hidden" for="chatInput">訊息內容</label>
+                    <textarea class="form-control mb-2" id="chatInput" rows="2" maxlength="500"
+                              placeholder="例如：約明早 10 點圖書館面交"></textarea>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="small text-muted"><span id="chatLength">0</span>／500 字，送出後不能修改或刪除</span>
+                        <button type="submit" class="btn btn-primary btn-sm" id="chatSend" disabled>
+                            <i class="fas fa-paper-plane"></i> 送出</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="js/common.js"></script>
 <script>
     let role = 'buyer';
+    let orders = null;  // 目前分頁的訂單，載入完成前是 null
 
     const STATUS_BADGE = {
         '待賣家回覆': 'bg-warning text-dark',
@@ -66,7 +104,7 @@
         return '';
     }
 
-    function renderOrders(orders) {
+    function renderOrders() {
         const list = document.getElementById('orderList');
         if (orders.length === 0) {
             list.innerHTML = `<div class="alert alert-secondary text-center" id="emptyOrders">
@@ -88,15 +126,37 @@
                         ${order.deliveryMethod === '寄送' ? `（運費 ${order.shippingFee} 元）` : ''}
                         ・總金額 <strong>NT$ ${order.totalAmount}</strong></p>
                     ${statusNote(order)}
-                    <div>${actionButtons(order)}</div>
+                    <div>
+                        <button class="btn btn-outline-primary btn-sm open-chat" data-id="${escapeHtml(order.id)}">
+                            <i class="fas fa-comments"></i> 訊息 <span class="badge bg-danger order-unread" data-id="${escapeHtml(order.id)}"></span></button>
+                        ${actionButtons(order)}</div>
                 </div>
             </div>`).join('');
+        renderUnread();
     }
+
+    // 每筆訂單和兩個分頁的未讀數。每筆訂單不是我買的就是我賣的，所以另一個分頁＝總數－這個分頁
+    function renderUnread() {
+        if (!orders) return;
+        document.querySelectorAll('.order-unread').forEach(badge => {
+            badge.textContent = unread.orders[badge.dataset.id] || '';
+        });
+        const here = orders.reduce((sum, order) => sum + (unread.orders[order.id] || 0), 0);
+        document.querySelectorAll('.nav-tabs .nav-link').forEach(tab => {
+            tab.querySelector('.tab-unread').textContent = (tab.dataset.role === role ? here : unread.total - here) || '';
+        });
+    }
+    document.addEventListener('unreadchange', renderUnread);
 
     async function loadOrders() {
         const list = document.getElementById('orderList');
+        const requestedRole = role;
+        orders = null;
         try {
-            renderOrders(await api('/api/orders?role=' + role));
+            const loaded = await api('/api/orders?role=' + requestedRole);
+            if (requestedRole !== role) return; // 等待時已經切到另一個分頁
+            orders = loaded;
+            renderOrders();
         } catch (error) {
             list.innerHTML = `<div class="alert alert-danger">無法載入訂單：${escapeHtml(error.message)}</div>`;
         }
@@ -119,6 +179,166 @@
             showAlert('message', 'danger', `${ACTION_TEXT[action]}失敗：${error.message}`);
         }
         loadOrders();
+    });
+
+    // ===== US06 訂單對話 =====
+    // 視窗打開時每 5 秒向後端拿一次對話；視窗關閉或分頁隱藏時停止（PLAN：不用 WebSocket）
+    const CHAT_INTERVAL = 5000;
+    const chatModal = new bootstrap.Modal('#chatModal');
+    const chatInput = document.getElementById('chatInput');
+    let chat = null;        // 目前打開的對話；沒打開是 null
+    let chatTimer = null;
+
+    // 沒送出的文字存在這個瀏覽器分頁，關掉視窗或登入過期被帶去登入頁都不會不見
+    function draftKey(orderId) {
+        return `messageDraft:${currentUser.id}:${orderId}`;
+    }
+
+    function readDraft(orderId) {
+        try { return sessionStorage.getItem(draftKey(orderId)) || ''; } catch (e) { return ''; }
+    }
+
+    function saveDraft(orderId, text) {
+        try {
+            if (text) sessionStorage.setItem(draftKey(orderId), text);
+            else sessionStorage.removeItem(draftKey(orderId));
+        } catch (e) { /* 存不了就只留在輸入框 */ }
+    }
+
+    function updateChatInput() {
+        document.getElementById('chatLength').textContent = chatInput.value.length;
+        document.getElementById('chatSend').disabled = !chat || chat.sending || chatInput.value.trim() === '';
+    }
+
+    function openChat(order) {
+        chat = { orderId: order.id, shown: null, sending: false };
+        document.getElementById('chatTitle').textContent =
+            role === 'buyer' ? `與賣家 ${order.sellerName} 的對話` : `與買家 ${order.buyerName} 的對話`;
+        document.getElementById('chatOrder').textContent =
+            `訂單：${order.items.map(item => `《${item.title}》`).join('、')}・${order.deliveryMethod}・NT$ ${order.totalAmount}`;
+        document.getElementById('chatBody').innerHTML = '<div class="text-center text-muted">載入中…</div>';
+        document.getElementById('chatError').textContent = '';
+        document.getElementById('chatLoadError').textContent = '';
+        document.getElementById('chatForm').hidden = true;
+        document.getElementById('chatClosed').hidden = true;
+        chatInput.value = readDraft(order.id);
+        chatInput.disabled = false;
+        updateChatInput();
+        chatModal.show();
+        pollChat();
+    }
+
+    function messageHtml(message) {
+        const mine = message.senderId === currentUser.id;
+        return `
+            <div class="d-flex mb-2 ${mine ? 'justify-content-end' : ''}">
+                <div style="max-width: 80%;">
+                    <div class="small text-muted ${mine ? 'text-end' : ''}">${mine ? '我' : escapeHtml(message.senderName)}・${escapeHtml(formatTime(message.createdAt))}</div>
+                    <div class="rounded px-3 py-2 chat-message ${mine ? 'bg-primary text-white' : 'bg-light border'}"
+                         style="white-space: pre-wrap; overflow-wrap: anywhere;">${escapeHtml(message.content)}</div>
+                </div>
+            </div>`;
+    }
+
+    function renderChat(conversation) {
+        document.getElementById('chatForm').hidden = !conversation.canSend;
+        const closed = document.getElementById('chatClosed');
+        closed.hidden = conversation.canSend;
+        closed.textContent = `訂單${conversation.orderStatus}，只能看舊訊息，不能再傳。`;
+
+        // 訊息不會被修改或刪除，所以數量沒變就不用重畫，使用者往上捲時也不會被拉回底部
+        if (chat.shown === conversation.messages.length) return;
+        chat.shown = conversation.messages.length;
+        document.getElementById('chatBody').innerHTML = conversation.messages.map(messageHtml).join('')
+            || '<div class="text-center text-muted">還沒有訊息</div>';
+        scrollChatToBottom();
+    }
+
+    function scrollChatToBottom() {
+        const body = document.getElementById('chatBody');
+        body.scrollTop = body.scrollHeight;
+    }
+    // 對話可能在視窗完全打開前就載入好，那時還捲不動，所以打開後再捲一次
+    document.getElementById('chatModal').addEventListener('shown.bs.modal', scrollChatToBottom);
+
+    // 拿一次對話、把顯示出來的未讀訊息標成已讀，再排下一次
+    async function pollChat() {
+        clearTimeout(chatTimer);
+        const current = chat;
+        if (!current || document.hidden) return;
+        const url = `/api/orders/${encodeURIComponent(current.orderId)}/messages`;
+        const stopped = () => chat !== current || document.hidden;
+        // 序號：同時有兩次更新時（例如剛送出），只有最後一次有效，舊的結果不能蓋掉新的
+        const turn = current.turn = (current.turn || 0) + 1;
+        try {
+            const conversation = await api(url);
+            if (stopped() || turn !== current.turn) return;
+            renderChat(conversation);
+            document.getElementById('chatLoadError').textContent = '';
+            const unreadIds = conversation.messages
+                .filter(m => !m.read && m.senderId !== currentUser.id).map(m => m.id);
+            if (unreadIds.length > 0) {
+                setUnread(await api(url + '/read', { method: 'POST', body: JSON.stringify({ messageIds: unreadIds }) }));
+            }
+        } catch (error) {
+            if (!stopped() && turn === current.turn) {
+                document.getElementById('chatLoadError').textContent = `無法更新對話：${error.message}`;
+            }
+        }
+        if (!stopped() && turn === current.turn) chatTimer = setTimeout(pollChat, CHAT_INTERVAL);
+    }
+
+    chatInput.addEventListener('input', function () {
+        if (chat) saveDraft(chat.orderId, chatInput.value);
+        updateChatInput();
+    });
+
+    document.getElementById('chatForm').addEventListener('submit', async function (e) {
+        e.preventDefault();
+        const current = chat;
+        const content = chatInput.value;
+        if (!current || current.sending || content.trim() === '') return;
+        const errorBox = document.getElementById('chatError');
+        errorBox.textContent = '';
+        current.sending = true;
+        chatInput.disabled = true;
+        updateChatInput();
+        let failure = null;
+        try {
+            await api(`/api/orders/${encodeURIComponent(current.orderId)}/messages`,
+                { method: 'POST', body: JSON.stringify({ content }) });
+            saveDraft(current.orderId, '');
+        } catch (error) {
+            failure = error;
+        }
+        current.sending = false;
+        if (chat !== current) return; // 等待時視窗已關閉；失敗的文字還在草稿裡
+        if (failure) {
+            errorBox.textContent = `傳送失敗：${failure.message}。文字已保留，請再試一次。`;
+        } else {
+            chatInput.value = '';
+        }
+        chatInput.disabled = false;
+        updateChatInput();
+        chatInput.focus();
+        pollChat();
+    });
+
+    document.getElementById('orderList').addEventListener('click', function (e) {
+        const button = e.target.closest('.open-chat');
+        const order = button && orders && orders.find(o => o.id === button.dataset.id);
+        if (order) openChat(order);
+    });
+
+    // 開始關閉就停止更新
+    document.getElementById('chatModal').addEventListener('hide.bs.modal', function () {
+        chat = null;
+        clearTimeout(chatTimer);
+    });
+
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) clearTimeout(chatTimer);
+        else pollChat();
     });
 
     document.querySelectorAll('.nav-tabs .nav-link').forEach(tab => tab.addEventListener('click', function () {

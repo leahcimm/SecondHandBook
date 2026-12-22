@@ -69,6 +69,13 @@ public class GlobalExceptionHandler {
         return false;
     }
 
+    // ===== 訊息 =====
+
+    @ExceptionHandler(InvalidMessageException.class)
+    public ResponseEntity<Map<String, String>> handleInvalidMessage(InvalidMessageException ex) {
+        return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+    }
+
     // ===== 帳號 =====
 
     @ExceptionHandler(InvalidUserException.class)

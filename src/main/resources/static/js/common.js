@@ -82,7 +82,8 @@ async function renderNavbar() {
                 <a class="btn btn-light btn-sm" href="sell.html"><i class="fas fa-plus"></i> 刊登書籍</a>
                 <a class="btn btn-light btn-sm" href="cart.html"><i class="fas fa-shopping-cart"></i> 購物車
                     <span class="badge bg-danger" id="cartCount"></span></a>
-                <a class="btn btn-light btn-sm" href="orders.html"><i class="fas fa-receipt"></i> 我的訂單</a>
+                <a class="btn btn-light btn-sm" href="orders.html"><i class="fas fa-receipt"></i> 我的訂單
+                    <span class="badge bg-danger" id="unreadCount"></span></a>
                 <a class="btn btn-light btn-sm" href="my-books.html"><i class="fas fa-book-open"></i> 我的刊登</a>
                 <span class="d-flex align-items-center gap-2" id="userArea"></span>
             </div>
@@ -96,6 +97,7 @@ async function renderNavbar() {
             <span class="text-white" id="loginUserName"><i class="fas fa-user"></i> ${escapeHtml(currentUser.name)}</span>
             <button class="btn btn-outline-light btn-sm" id="logoutButton"><i class="fas fa-sign-out-alt"></i> 登出</button>`;
         document.getElementById('logoutButton').addEventListener('click', logout);
+        refreshUnread();
     } else {
         userArea.innerHTML = `
             <a class="btn btn-warning btn-sm" href="${loginUrl()}" id="loginLink"><i class="fas fa-sign-in-alt"></i> 登入</a>
@@ -103,6 +105,34 @@ async function renderNavbar() {
     }
     return currentUser;
 }
+
+// ===== 未讀訊息（US06） =====
+// unread 是 {total, orders: {訂單編號: 未讀數}}。導覽列顯示總數；
+// 數字更新時發出 unreadchange 事件，我的訂單頁用它更新每筆訂單的未讀數。
+let unread = { total: 0, orders: {} };
+
+function setUnread(next) {
+    unread = next;
+    const badge = document.getElementById('unreadCount');
+    badge.textContent = unread.total > 0 ? unread.total : '';
+    badge.title = unread.total > 0 ? `${unread.total} 則未讀訊息` : '';
+    document.dispatchEvent(new Event('unreadchange'));
+}
+
+// 用 fetch 不用 api()：未讀數只是提示，拿不到時不跳轉、也不顯示錯誤
+async function refreshUnread() {
+    try {
+        const response = await fetch('/api/messages/unread');
+        if (response.ok) setUnread(await response.json());
+    } catch (e) {
+        // 下次再更新
+    }
+}
+
+// 切回這個分頁時更新一次
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && currentUser) refreshUnread();
+});
 
 // 問後端目前是誰登入；沒登入（401）或連不上都當成沒登入
 async function fetchCurrentUser() {
