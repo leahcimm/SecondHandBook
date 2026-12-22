@@ -11,15 +11,15 @@
 - 使用免費方案，15 分鐘沒有人使用就會休眠。休眠後第一次打開要等大約 1 分鐘，之後就會恢復正常速度。
 - 至少開放到 2027-01-18。
 - 註冊只收 `@mail.ntou.edu.tw` 的 Email，系統不會寄驗證信。
-- 請用電腦瀏覽器操作，目前沒有手機版。
+- 建議用電腦瀏覽器操作。手機可以使用，但部分版面會超出螢幕（見「已知限制」）。
 
 ## 文件、看板與影片
 
 | 項目 | 網址 | repo 內的存檔 |
 |---|---|---|
-| 需求文件 0.4 | [HackMD](https://hackmd.io/@JG5S7CRvTyC3YMMPTVlj2A/r1RLAnxqze) | `docs/iteration3/需求文件.md`、`需求文件.pdf` |
-| 設計文件 0.3 | [HackMD](https://hackmd.io/8I284acdS_-CJk8TuII-mQ) | `docs/iteration3/設計文件.md`、`設計文件.pdf` |
-| 測試文件 0.5 | HackMD 網址待補 | `docs/iteration3/測試文件.md`、`測試文件.pdf` |
+| 需求文件 0.5 | [HackMD](https://hackmd.io/@JG5S7CRvTyC3YMMPTVlj2A/r1RLAnxqze) | `docs/iteration3/需求文件.md`、`需求文件.pdf` |
+| 設計文件 0.4 | [HackMD](https://hackmd.io/8I284acdS_-CJk8TuII-mQ) | `docs/iteration3/設計文件.md`、`設計文件.pdf` |
+| 測試文件 0.6 | HackMD 網址待補 | `docs/iteration3/測試文件.md`、`測試文件.pdf` |
 | 使用者故事地圖 | [Miro](https://miro.com/app/board/uXjVEcYsoOo=/?share_link_id=915811621196) | `docs/lab1/`（Lab 1 版本） |
 | 專案看板 | [Trello](https://trello.com/b/hiVszH61) | — |
 | 影片 | [Iteration 1](https://youtu.be/OoV9Ew2TyBw)、[Iteration 2](https://youtu.be/p9iTYCeeC3M)、Iteration 3（網址待補） | — |
@@ -128,7 +128,7 @@ AI 寫的測試全部通過，只代表程式和測試一致，所以另外做�
 
 ## 已知限制
 
-- **沒有手機版**：NFR-05（手機版面）沒有完成，也沒有測試。
+- **手機版面只有部分達成（NFR-05）**：黃宇廷用手機操作過，可以使用。375px 寬度下仍有問題：首頁超出螢幕、登入後導覽列的登出鍵被切掉、書籍列表太擠。1920px 的電腦寬度沒有發現超出畫面的內容。
 - 不提供線上金流，付款由買賣雙方自行協調。
 - 不會寄 Email，也不驗證註冊的 Email 是不是本人的；訂單提醒和未讀訊息要打開網站才看得到。
 - 訊息每 5 秒更新一次，不是即時推播。
