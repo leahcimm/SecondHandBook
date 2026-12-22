@@ -6,83 +6,54 @@
     <title>海大二手書交易平台｜書籍列表</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css" rel="stylesheet">
-    <style>
-        .book-image-container {
-            width: 100%;
-            height: 220px;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            background-color: #f8f9fa;
-            overflow: hidden;
-        }
-        .popular-image {
-            height: 140px;
-        }
-        .book-image {
-            max-width: 100%;
-            max-height: 100%;
-            object-fit: contain;
-        }
-        .card {
-            height: 100%;
-        }
-        .price {
-            font-size: 1.25rem;
-            font-weight: bold;
-            color: #d63384;
-        }
-        .condition {
-            white-space: pre-wrap;
-            word-wrap: break-word;
-        }
-    </style>
+    <link href="css/site.css" rel="stylesheet">
+    <script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.166.1/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.166.1/examples/jsm/"}}</script>
 </head>
 <body>
 <nav id="navbar"></nav>
+<canvas class="scene-canvas" id="scene" aria-hidden="true"></canvas>
 
-<div class="container">
-    <div id="message"></div>
+<header class="intro">
+    <h1>用過的課本，<br>有人正在找</h1>
+    <p>海大同學之間買賣二手課本，約在校內就能面交。</p>
+    <a class="btn btn-light" href="#books">開始找書</a>
+    <a class="scroll-guide" id="scrollGuide" href="#books">往下滑，看看大家在賣什麼
+        <svg viewBox="0 0 46 46" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="23" cy="23" r="21.5"/><path d="M23 13v19M15 25l8 8 8-8"/></svg></a>
+</header>
 
-    <!-- T29 熱門推薦：沒有符合的書、或正在搜尋和篩選時不顯示 -->
-    <section id="popularSection" class="mb-4" aria-labelledby="popularTitle" hidden>
-        <h2 class="h4 mb-1" id="popularTitle">熱門推薦</h2>
-        <p class="text-muted small">最近 30 天最常被下單的書。同一本書有多位賣家時，顯示最便宜的那本。</p>
-        <div id="popularList" class="row g-3"></div>
-    </section>
+<!-- T29 熱門推薦：沒有符合的書、或正在搜尋和篩選時不顯示。往下捲時書會浮在不同深度（js/scene.js） -->
+<section id="popularSection" class="popular" aria-labelledby="popularTitle" hidden>
+    <h2 id="popularTitle">熱門推薦</h2>
+    <p class="text-muted">最近 30 天最常被下單的書。同一本書有多位賣家時，顯示最便宜的那本。</p>
+    <div id="popularList"></div>
+</section>
 
-    <h1 class="h3 mb-3">書籍列表</h1>
+<main class="container page books-section" id="books">
+    <div class="section-head">
+        <h2 id="listTitle">書籍列表</h2>
+        <p class="text-muted" id="resultCount" aria-live="polite"></p>
+    </div>
 
     <!-- 搜尋與科目篩選 -->
-    <form id="searchForm" class="row g-2 mb-4">
-        <div class="col-md-4">
-            <input type="text" class="form-control" id="keyword" placeholder="輸入書名關鍵字，例如：資料">
-        </div>
-        <div class="col-md-2">
-            <select class="form-select" id="subject">
-                <option value="">全部科目</option>
-            </select>
-        </div>
-        <div class="col-md-2">
-            <select class="form-select" id="conditionGrade">
-                <option value="">全部書況</option>
-            </select>
-        </div>
-        <div class="col-md-2">
-            <select class="form-select" id="sort">
-                <option value="price">價格低到高</option>
-                <option value="newest">最新刊登</option>
-                <option value="condition">書況由新到舊</option>
-            </select>
-        </div>
-        <div class="col-md-2 d-grid">
-            <button type="submit" class="btn btn-primary"><i class="fas fa-search"></i> 搜尋</button>
-        </div>
+    <form id="searchForm" class="search-bar" role="search">
+        <input type="text" class="form-control" id="keyword" placeholder="輸入書名關鍵字，例如：資料" aria-label="書名關鍵字">
+        <select class="form-select" id="subject" aria-label="科目">
+            <option value="">全部科目</option>
+        </select>
+        <select class="form-select" id="conditionGrade" aria-label="書況">
+            <option value="">全部書況</option>
+        </select>
+        <select class="form-select" id="sort" aria-label="排序">
+            <option value="price">價格低到高</option>
+            <option value="newest">最新刊登</option>
+            <option value="condition">書況由新到舊</option>
+        </select>
+        <button type="submit" class="btn btn-primary">搜尋</button>
     </form>
 
-    <p class="text-muted" id="resultCount"></p>
-    <div id="bookList" class="row"></div>
-</div>
+    <div id="message"></div>
+    <div id="bookList" class="book-grid"><div class="loading-state">載入中…</div></div>
+</main>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="js/common.js"></script>
@@ -99,27 +70,34 @@
             const books = await response.json();
             hasPopular = books.length > 0;
             document.getElementById('popularList').innerHTML = books.map(book => `
-                <div class="col-6 col-lg-3">
-                    <div class="card popular-card">
-                        <a class="book-image-container popular-image" href="${bookDetailUrl(book.id)}" tabindex="-1" aria-hidden="true">
-                            <img src="${escapeHtml(book.imageUrl)}" alt="" class="book-image">
-                        </a>
-                        <div class="card-body p-2">
-                            <h3 class="h6 mb-1"><a class="text-decoration-none" href="${bookDetailUrl(book.id)}">${escapeHtml(book.title)}</a></h3>
-                            <p class="small text-muted mb-1">${escapeHtml(authorEditionText(book))}</p>
-                            <p class="price mb-0">NT$ ${book.price}</p>
-                        </div>
+                <article class="popular-card">
+                    <a class="book-stage" href="${bookDetailUrl(book.id)}" aria-label="看《${escapeHtml(book.title)}》">
+                        <img src="${escapeHtml(book.imageUrl)}" alt="">
+                    </a>
+                    <div>
+                        <h3><a href="${bookDetailUrl(book.id)}">${escapeHtml(book.title)}</a></h3>
+                        <p class="text-muted">${escapeHtml(authorEditionText(book))}</p>
+                        <p class="price">NT$ ${book.price}</p>
+                        <a class="btn btn-secondary" href="${bookDetailUrl(book.id)}">看這本書</a>
                     </div>
-                </div>`).join('');
+                </article>`).join('');
         } catch (error) {
             console.error('Error fetching popular books:', error);
             hasPopular = false;
         }
         togglePopular();
+        showPopular3d();
     }
 
     function togglePopular() {
-        document.getElementById('popularSection').hidden = !hasPopular || Boolean(lastFiltered);
+        // 這一區很高，顯示或隱藏時把畫面捲回原本看的位置，列表才不會跳走
+        const section = document.getElementById('popularSection'), list = document.getElementById('books');
+        const hidden = !hasPopular || Boolean(lastFiltered);
+        if (section.hidden === hidden) return;
+        const before = list.getBoundingClientRect().top;
+        const reading = scrollY > innerHeight / 2 || location.hash === '#books';
+        section.hidden = hidden;
+        if (reading) scrollTo({ top: scrollY + list.getBoundingClientRect().top - before, behavior: 'instant' });
     }
 
     function fetchBooks() {
@@ -142,15 +120,82 @@
             .then(books => {
                 lastBooks = books;
                 lastFiltered = keyword || subject || conditionGrade;
-                renderBooks(books, lastFiltered);
+                animateBooks(() => renderBooks(books, lastFiltered));
                 togglePopular();
             })
             .catch(error => {
                 console.error('Error fetching books:', error);
                 document.getElementById('bookList').innerHTML =
-                    '<div class="col-12"><div class="alert alert-danger">無法載入書籍，請稍後再試。錯誤訊息：' + escapeHtml(error.message) + '</div></div>';
+                    '<div class="alert alert-danger" style="grid-column: 1 / -1;">無法載入書籍，請稍後再試。錯誤訊息：' + escapeHtml(error.message) + '</div>';
             });
     }
+
+    // 搜尋或篩選後：不符合的書飛走，留下的滑到新位置，新出現的飛進來
+    function animateBooks(render) {
+        const list = document.getElementById('bookList');
+        const cards = () => [...list.querySelectorAll('.book-card')];
+        const before = new Map(cards().map(card => [card.dataset.id, { card, rect: card.getBoundingClientRect() }]));
+        render();
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const ease = 'cubic-bezier(.2, 1, .3, 1)';
+        cards().forEach((card, i) => {
+            const old = before.get(card.dataset.id);
+            before.delete(card.dataset.id);
+            if (old) {
+                const now = card.getBoundingClientRect();
+                card.animate([{ transform: `translate(${old.rect.left - now.left}px, ${old.rect.top - now.top}px)` }, { transform: 'none' }],
+                    { duration: 650, easing: ease });
+            } else {
+                enterCard(card, i);
+            }
+        });
+        before.forEach(({ card, rect }) => {
+            Object.assign(card.style, { position: 'fixed', zIndex: 1, margin: 0, left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, pointerEvents: 'none' });
+            card.inert = true;
+            document.body.appendChild(card);
+            const side = rect.left + rect.width / 2 < innerWidth / 2 ? -1 : 1;
+            card.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${side * innerWidth * .7}px, -160px) rotate(${side * 70}deg) scale(.6)`, opacity: 0 }],
+                { duration: 600, easing: 'cubic-bezier(.5, 0, .8, .4)' }).onfinish = () => card.remove();
+        });
+    }
+
+    // 書捲進畫面時，從散開的書堆翻正、落到自己的位置
+    const arrivals = new IntersectionObserver(entries => entries.filter(entry => entry.isIntersecting).forEach(entry => {
+        arrivals.unobserve(entry.target);
+        entry.target.style.opacity = '';
+        const i = Number(entry.target.dataset.order) % 4, side = i < 2 ? -1 : 1;
+        entry.target.animate([
+            { opacity: 0, transform: `perspective(1100px) translate3d(${side * -160}px, 260px, -500px) rotateX(-70deg) rotateZ(${side * 28}deg)` },
+            { opacity: 1, transform: 'perspective(1100px)' }
+        ], { duration: 950, delay: i * 90, easing: 'cubic-bezier(.2, 1, .3, 1)', fill: 'backwards' });
+    }), { rootMargin: '0px 0px -8% 0px' });
+
+    function enterCard(card, order) {
+        card.dataset.order = order;
+        card.style.opacity = 0;
+        arrivals.observe(card);
+    }
+
+    // 3D 場景（js/scene.js）載入後才有值；沒有它時熱門推薦顯示一般圖片
+    let scene = null;
+    function showPopular3d() {
+        if (scene) scene.setBooks([...document.querySelectorAll('.book-stage')]);
+    }
+    document.addEventListener('sceneready', e => {
+        scene = e.detail;
+        showPopular3d();
+    });
+    setupTilt(document.getElementById('bookList'));
+
+    // 往下滑的指引：開始捲動就收起來；點它會慢慢捲到下一段
+    const guide = document.getElementById('scrollGuide');
+    addEventListener('scroll', () => guide.classList.toggle('is-done', scrollY > 80), { passive: true });
+    guide.addEventListener('click', e => {
+        e.preventDefault();
+        const section = document.getElementById('popularSection');
+        const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+        (section.hidden ? document.getElementById('books') : section).scrollIntoView({ behavior: smooth ? 'smooth' : 'auto' });
+    });
 
     function renderBooks(books, isFiltered) {
         const bookList = document.getElementById('bookList');
@@ -161,37 +206,29 @@
         if (books.length === 0) {
             resultCount.textContent = '';
             bookList.innerHTML = `
-                <div class="col-12">
-                    <div class="alert alert-secondary text-center" id="emptyState">
-                        ${isFiltered ? '找不到符合條件的書籍' : '目前沒有書籍'}
-                    </div>
+                <div class="empty-state" id="emptyState">
+                    <strong>${isFiltered ? '找不到符合條件的書籍' : '目前沒有書籍'}</strong>
+                    ${isFiltered ? '換個關鍵字，或把科目和書況改回「全部」。' : '有用不到的課本嗎？<a href="sell.html">刊登第一本</a>'}
                 </div>`;
             return;
         }
 
         resultCount.textContent = `共 ${books.length} 本`;
         books.forEach(book => {
-            const bookElement = document.createElement('div');
-            bookElement.className = 'col-sm-6 col-lg-4 mb-4';
+            const bookElement = document.createElement('article');
+            bookElement.className = 'book-card';
+            bookElement.dataset.id = book.id;
             bookElement.innerHTML = `
-                <div class="card book-card">
-                    <a class="book-image-container" href="${bookDetailUrl(book.id)}" tabindex="-1" aria-hidden="true">
-                        <img src="${escapeHtml(book.imageUrl)}" alt="" class="book-image">
-                    </a>
-                    <div class="card-body">
-                        <h5 class="card-title"><a class="text-decoration-none book-link" href="${bookDetailUrl(book.id)}">${escapeHtml(book.title)}</a></h5>
-                        <span class="badge bg-info text-dark mb-2">${escapeHtml(book.subject)}</span>
-                        ${book.conditionGrade ? `<span class="badge bg-success mb-2" title="${escapeHtml(conditionDescription(book.conditionGrade))}">書況：${escapeHtml(book.conditionGrade)}</span>` : ''}
-                        <span class="badge bg-warning text-dark mb-2">${escapeHtml(book.status)}</span>
-                        <p class="price mb-2">NT$ ${book.price}</p>
-                        ${book.author ? `<p class="card-text mb-1">作者：${escapeHtml(book.author)}</p>` : ''}
-                        ${book.edition ? `<p class="card-text mb-1">版次：${escapeHtml(book.edition)}</p>` : ''}
-                        ${book.condition ? `<p class="card-text condition mb-1">書況說明：${escapeHtml(book.condition)}</p>` : ''}
-                        <p class="card-text small mb-1"><i class="fas fa-truck"></i> ${escapeHtml(deliveryText(book))}</p>
-                        ${book.sellerName ? `<p class="card-text text-muted small mb-0">賣家：${escapeHtml(book.sellerName)}</p>` : ''}
-                    </div>
-                    <div class="card-footer bg-white border-0 pb-3">${cartButton(book)}</div>
-                </div>`;
+                <a class="cover" href="${bookDetailUrl(book.id)}" tabindex="-1" aria-hidden="true">${book3dHtml(book.imageUrl)}</a>
+                <h3><a class="book-link" href="${bookDetailUrl(book.id)}">${escapeHtml(book.title)}</a></h3>
+                <p class="small text-muted">${escapeHtml(authorEditionText(book))}</p>
+                <p class="price">NT$ ${book.price}</p>
+                <p class="small">${escapeHtml(book.subject)}${book.conditionGrade
+                    ? `・<span title="${escapeHtml(conditionDescription(book.conditionGrade))}">書況${escapeHtml(book.conditionGrade)}</span>` : ''}・${escapeHtml(book.status)}</p>
+                ${book.condition ? `<p class="small text-muted condition">${escapeHtml(book.condition)}</p>` : ''}
+                <p class="small text-muted">${escapeHtml(deliveryText(book))}</p>
+                ${book.sellerName ? `<p class="small text-muted">賣家：${escapeHtml(book.sellerName)}</p>` : ''}
+                <div class="card-action">${cartButton(book)}</div>`;
             bookList.appendChild(bookElement);
         });
     }
@@ -200,7 +237,9 @@
         const button = e.target.closest('.add-to-cart');
         if (!button) return;
         const book = lastBooks.find(b => b.id === button.dataset.id);
-        if (book && addToCart(book)) renderBooks(lastBooks, lastFiltered);
+        if (!book || !addToCart(book)) return;
+        flyToCart(button.closest('.book-card').querySelector('.front'));
+        renderBooks(lastBooks, lastFiltered);
     });
 
     document.getElementById('searchForm').addEventListener('submit', function (e) {
@@ -221,6 +260,12 @@
         fetchBooks();
         loadPopular();
     });
+</script>
+<script type="module">
+    import { startScene } from './js/scene.js';
+    const list = document.getElementById('books');
+    const scene = startScene(document.getElementById('scene'), { end: () => list.offsetTop });
+    if (scene) document.dispatchEvent(new CustomEvent('sceneready', { detail: scene }));
 </script>
 </body>
 </html>

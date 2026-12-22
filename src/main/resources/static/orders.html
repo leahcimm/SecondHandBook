@@ -6,21 +6,22 @@
     <title>海大二手書交易平台｜我的訂單</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css" rel="stylesheet">
+    <link href="css/site.css" rel="stylesheet">
 </head>
 <body>
 <nav id="navbar"></nav>
 
-<div class="container" style="max-width: 860px;">
+<main class="container page page-narrow">
     <h1 class="h3 mb-3">我的訂單</h1>
 
     <ul class="nav nav-tabs mb-3">
-        <li class="nav-item"><button class="nav-link active" data-role="buyer" id="tabBuyer">我買的 <span class="badge bg-danger tab-unread"></span></button></li>
-        <li class="nav-item"><button class="nav-link" data-role="seller" id="tabSeller">我賣的 <span class="badge bg-danger tab-unread"></span></button></li>
+        <li class="nav-item"><button class="nav-link active" data-role="buyer" id="tabBuyer">我買的 <span class="badge count tab-unread"></span></button></li>
+        <li class="nav-item"><button class="nav-link" data-role="seller" id="tabSeller">我賣的 <span class="badge count tab-unread"></span></button></li>
     </ul>
 
     <div id="message"></div>
-    <div id="orderList"></div>
-</div>
+    <div id="orderList"><div class="loading-state">載入中…</div></div>
+</main>
 
 <!-- US06 訂單對話視窗 -->
 <div class="modal fade" id="chatModal" tabindex="-1" aria-labelledby="chatTitle" aria-hidden="true">
@@ -73,7 +74,7 @@
             <div class="modal-body">
                 <fieldset class="mb-3">
                     <legend class="h6">分數（1 最差，5 最好）</legend>
-                    <div id="reviewRatings"></div>
+                    <div id="reviewRatings" class="stars"></div>
                 </fieldset>
                 <fieldset class="mb-3">
                     <legend class="h6">書況和賣家的描述相符嗎？</legend>
@@ -143,7 +144,7 @@
             return `<div class="alert alert-secondary py-2 mb-2 reject-reason"><i class="fas fa-info-circle"></i> 拒絕原因：${escapeHtml(reason)}</div>`;
         }
         if (order.status === '待交付') {
-            return overdueNote(order) + `<div class="small text-muted mb-2">賣家已接受，書已為你保留。${role === 'buyer' ? '拿到書後請按「確認收到」。' : '交付後請等買家確認收到。'}</div>`;
+            return overdueNote(order) + `<div class="small text-muted mb-2">${role === 'buyer' ? '賣家已接受，書已為你保留。拿到書後請按「確認收到」。' : '你已接受，書保留給這位買家。交付後請等買家確認收到。'}</div>`;
         }
         return order.review ? reviewHtml(order.review) : '';
     }
@@ -168,7 +169,7 @@
     function renderOrders() {
         const list = document.getElementById('orderList');
         if (orders.length === 0) {
-            list.innerHTML = `<div class="alert alert-secondary text-center" id="emptyOrders">
+            list.innerHTML = `<div class="empty-state" id="emptyOrders">
                 ${role === 'buyer' ? '你還沒有送出任何訂單' : '你還沒有收到任何訂單'}</div>`;
             return;
         }
@@ -189,7 +190,7 @@
                     ${statusNote(order)}
                     <div>
                         <button class="btn btn-outline-primary btn-sm open-chat" data-id="${escapeHtml(order.id)}">
-                            <i class="fas fa-comments"></i> 訊息 <span class="badge bg-danger order-unread" data-id="${escapeHtml(order.id)}"></span></button>
+                            <i class="fas fa-comments"></i> 訊息 <span class="badge count order-unread" data-id="${escapeHtml(order.id)}"></span></button>
                         ${actionButtons(order)}</div>
                 </div>
             </div>`).join('');
@@ -248,10 +249,8 @@
     let reviewOrderId = null;
 
     document.getElementById('reviewRatings').innerHTML = [1, 2, 3, 4, 5].map(n => `
-        <div class="form-check form-check-inline">
-            <input class="form-check-input" type="radio" name="rating" id="rating${n}" value="${n}">
-            <label class="form-check-label" for="rating${n}">${n} 分</label>
-        </div>`).join('');
+        <input class="visually-hidden" type="radio" name="rating" id="rating${n}" value="${n}">
+        <label for="rating${n}" title="${n} 分"><i class="fas fa-star" aria-hidden="true"></i><span class="visually-hidden">${n} 分</span></label>`).join('');
 
     document.getElementById('orderList').addEventListener('click', function (e) {
         const button = e.target.closest('.open-review');
@@ -344,8 +343,7 @@
             <div class="d-flex mb-2 ${mine ? 'justify-content-end' : ''}">
                 <div style="max-width: 80%;">
                     <div class="small text-muted ${mine ? 'text-end' : ''}">${mine ? '我' : escapeHtml(message.senderName)}・${escapeHtml(formatTime(message.createdAt))}</div>
-                    <div class="rounded px-3 py-2 chat-message ${mine ? 'bg-primary text-white' : 'bg-light border'}"
-                         style="white-space: pre-wrap; overflow-wrap: anywhere;">${escapeHtml(message.content)}</div>
+                    <div class="chat-message ${mine ? 'mine' : ''}">${escapeHtml(message.content)}</div>
                 </div>
             </div>`;
     }

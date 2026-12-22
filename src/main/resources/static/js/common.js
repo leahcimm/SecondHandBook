@@ -71,37 +71,147 @@ function escapeHtml(text) {
 // admin 是 true 時導覽列多一個「管理後台」（T06 審核書籍、T22 帳號管理、T29 統計）；只是決定要不要顯示，真正的權限由後端檢查。
 let currentUser = null;
 
+const NAV_LINKS = [
+    ['index.html', '書籍列表', 'fa-th-large', '#books'],
+    ['sell.html', '刊登書籍', 'fa-plus', ''],
+    ['cart.html', '購物車', 'fa-shopping-cart', '', 'cartCount'],
+    ['orders.html', '我的訂單', 'fa-receipt', '', 'unreadCount'],
+    ['my-books.html', '我的刊登', 'fa-book-open', '']
+];
+
+const BRAND_MARK = `<svg viewBox="0 0 28 30" aria-hidden="true">
+    <path class="sail-left" d="M13 1v20H3Q10 12 13 1Z" fill="currentColor"/><path class="sail-right" d="M15.5 5Q23 13 25 21h-9.5Z" fill="var(--accent)"/>
+    <path class="hull" d="M1 24h26q-2 5-6 5H7q-4 0-6-5Z" fill="currentColor"/></svg>`;
+
+// 導覽列的圖示：平常只有圖示，滑鼠指過去、用鍵盤選到時展開文字；目前這一頁有底色
+function navIcon(href, label, icon, { id = '', badge = '', hash = '' } = {}) {
+    const page = window.location.pathname.split('/').pop() || 'index.html';
+    const current = page === href.split('?')[0] ? ' aria-current="page"' : '';
+    return `<a class="nav-icon" href="${href}${hash}"${id ? ` id="${id}"` : ''}${current}>
+        <i class="fas ${icon}" aria-hidden="true"></i><span class="nav-label"><span>${label}</span></span>${badge ? `<span class="badge count" id="${badge}"></span>` : ''}</a>`;
+}
+
+// 小船 logo：指過去時船往右駛，「海大二手書」在船經過的地方從水線下升起；離開時倒回去（動作在 site.css）
+function setupBrand(brand) {
+    const toggle = open => brand.classList.toggle('is-open', open);
+    let hovering = false;
+    ['pointerenter', 'focus'].forEach(type => brand.addEventListener(type, () => { hovering = true; toggle(true); }));
+    ['pointerleave', 'blur'].forEach(type => brand.addEventListener(type, () => { hovering = false; toggle(false); }));
+    // 剛進網站時先展開一次，讓人知道這是什麼網站
+    if (document.querySelector('.scene-canvas')) {
+        setTimeout(() => toggle(true), 600);
+        setTimeout(() => { if (!hovering) toggle(false); }, 4200);
+    }
+}
+
+function renderFooter() {
+    const footer = document.createElement('footer');
+    footer.className = 'site-footer';
+    footer.innerHTML = '<strong>海大二手書</strong>　海大同學買賣二手課本的平台';
+    document.body.appendChild(footer);
+}
+
+// 按鈕的光點跟著滑鼠
+document.addEventListener('pointermove', e => {
+    const button = e.target.closest?.('.btn-primary, .btn-success');
+    if (!button) return;
+    const rect = button.getBoundingClientRect();
+    button.style.setProperty('--x', `${e.clientX - rect.left}px`);
+    button.style.setProperty('--y', `${e.clientY - rect.top}px`);
+});
+
+// 戴手套的手：back 是書後面的手指和手臂，thumb 是壓在封面上的拇指。左手是右手的鏡像（site.css）
+const HAND_BACK = `<svg class="hand-back" viewBox="0 0 120 210" aria-hidden="true">
+    <path class="sleeve" d="M50 128 88 116 120 210H64Z"/>
+    <g class="glove-line"><path d="M34 40H56M32 58H62M32 76H64M34 94H62"/><path class="palm" d="M58 46Q82 54 84 84T80 122L54 130Q46 104 48 84Z"/></g>
+    <g class="glove"><path d="M34 40H56M32 58H62M32 76H64M34 94H62"/><path class="palm" d="M58 46Q82 54 84 84T80 122L54 130Q46 104 48 84Z"/></g>
+    <path class="cuff" d="M48 128 86 114 91 128 53 142Z"/></svg>`;
+const HAND_THUMB = `<svg class="hand-thumb" viewBox="0 0 120 210" aria-hidden="true">
+    <path class="glove-line" d="M62 108Q44 104 20 82"/><path class="glove" d="M66 110Q44 104 20 82"/><path class="crease" d="M34 88Q37 92 35 97"/></svg>`;
+
+// 立體書的 HTML，照片網址要先跳脫。滑鼠指到時兩隻手會從下面伸上來握住書
+function book3dHtml(imageUrl, alt = '') {
+    const src = escapeHtml(imageUrl);
+    const hand = side => `<span class="hand ${side}">${HAND_BACK}${HAND_THUMB}</span>`;
+    return `<span class="book3d"><img class="front" src="${src}" alt="${escapeHtml(alt)}"><span class="leaves"></span>${hand('left')}${hand('right')}<img class="mirror" src="${src}" alt=""></span>`;
+}
+
+// 滑鼠在封面上移動時，書跟著手轉
+function setupTilt(container) {
+    container.addEventListener('pointermove', e => {
+        const cover = e.target.closest('.cover');
+        if (!cover) return;
+        const rect = cover.getBoundingClientRect(), book = cover.querySelector('.book3d');
+        const x = (e.clientX - rect.left) / rect.width - .5, y = (e.clientY - rect.top) / rect.height - .5;
+        book.style.setProperty('--ry', `${x * 44}deg`);
+        book.style.setProperty('--rx', `${y * -24}deg`);
+    });
+    container.addEventListener('pointerout', e => {
+        const cover = e.target.closest('.cover');
+        if (!cover || cover.contains(e.relatedTarget)) return;
+        ['--rx', '--ry'].forEach(name => cover.querySelector('.book3d').style.removeProperty(name));
+    });
+}
+
+// 加入購物車按鈕：指著時火柴人不斷推車經過，離開後推完這一趟才停（動作在 site.css）
+const CART_PUSHER = `<svg class="pusher" viewBox="0 0 58 34" aria-hidden="true">
+    <g class="walker"><circle cx="17" cy="6.5" r="3.7"/><path d="M15.5 11 12 21M15 13.5 21 17 27 14"/><path class="leg" d="M12 21 13 26 12 31.5"/><path class="leg" d="M12 21 13 26 12 31.5"/></g>
+    <path d="M26 13H30L34 26H49L52 16H31"/><path class="cargo" d="M36 14V7H40V14M42 14 44 5 48 6 46 14"/><circle cx="37" cy="30" r="2"/><circle cx="47" cy="30" r="2"/></svg>`;
+['pointerover', 'focusin'].forEach(type => document.addEventListener(type, e => e.target.closest?.('.add-to-cart')?.classList.add('is-pushing')));
+document.addEventListener('animationiteration', e => {
+    if (e.animationName === 'push-cart' && !e.target.matches(':hover, :focus-visible')) e.target.classList.remove('is-pushing');
+});
+
+// 加入購物車時，封面飛進右上角的購物車
+function flyToCart(image) {
+    const cart = document.getElementById('cartCount')?.closest('.nav-icon');
+    if (!image || !cart || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const from = image.getBoundingClientRect(), to = cart.getBoundingClientRect();
+    const cover = document.createElement('img');
+    cover.src = image.src;
+    cover.className = 'flying-cover';
+    cover.style.width = `${from.width}px`;
+    cover.style.height = `${from.height}px`;
+    document.body.appendChild(cover);
+    const endX = to.left + to.width / 2 - from.width / 2, endY = to.top + to.height / 2 - from.height / 2;
+    cover.animate([
+        { transform: `translate(${from.left}px, ${from.top}px)`, easing: 'cubic-bezier(.3, 0, .6, 1)' },
+        { transform: `translate(${(from.left + endX) / 2}px, ${Math.min(from.top, endY) + 60}px) rotate(200deg) scale(.55)`, offset: .55, easing: 'cubic-bezier(.4, 0, .9, .6)' },
+        { transform: `translate(${endX}px, ${endY}px) rotate(360deg) scale(.06)`, opacity: .6 }
+    ], { duration: 850 }).onfinish = () => {
+        cover.remove();
+        cart.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.3) rotate(-8deg)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' });
+    };
+}
+
 async function renderNavbar() {
     const nav = document.getElementById('navbar');
-    nav.className = 'navbar navbar-expand navbar-dark bg-primary mb-4';
+    nav.className = 'site-nav';
+    nav.setAttribute('aria-label', '主選單');
     nav.innerHTML = `
-        <div class="container flex-wrap gap-2">
-            <a class="navbar-brand" href="index.html"><i class="fas fa-book"></i> 海大二手書交易平台</a>
-            <div class="d-flex flex-wrap align-items-center gap-2">
-                <a class="btn btn-light btn-sm" href="index.html"><i class="fas fa-list"></i> 書籍列表</a>
-                <a class="btn btn-light btn-sm" href="sell.html"><i class="fas fa-plus"></i> 刊登書籍</a>
-                <a class="btn btn-light btn-sm" href="cart.html"><i class="fas fa-shopping-cart"></i> 購物車
-                    <span class="badge bg-danger" id="cartCount"></span></a>
-                <a class="btn btn-light btn-sm" href="orders.html"><i class="fas fa-receipt"></i> 我的訂單
-                    <span class="badge bg-danger" id="unreadCount"></span></a>
-                <a class="btn btn-light btn-sm" href="my-books.html"><i class="fas fa-book-open"></i> 我的刊登</a>
-                <span class="d-flex align-items-center gap-2" id="userArea"></span>
+        <div class="container">
+            <a class="brand" href="index.html" aria-label="海大二手書交易平台首頁">${BRAND_MARK}
+                <span class="brand-chars" aria-hidden="true">${[...'海大二手書'].map(char => `<span><b>${char}</b></span>`).join('')}</span></a>
+            <div class="nav-links">
+                ${NAV_LINKS.map(([href, label, icon, hash, badge]) => navIcon(href, label, icon, { hash, badge })).join('')}
+                <span class="user-area" id="userArea"></span>
             </div>
         </div>`;
+    setupBrand(nav.querySelector('.brand'));
+    renderFooter();
     updateCartCount();
     currentUser = await fetchCurrentUser();
     const userArea = document.getElementById('userArea');
     if (currentUser) {
         userArea.innerHTML = `
-            ${currentUser.admin ? '<a class="btn btn-warning btn-sm" href="admin.html" id="adminLink"><i class="fas fa-user-shield"></i> 管理後台</a>' : ''}
-            <span class="text-white" id="loginUserName"><i class="fas fa-user"></i> ${escapeHtml(currentUser.name)}</span>
-            <button class="btn btn-outline-light btn-sm" id="logoutButton"><i class="fas fa-sign-out-alt"></i> 登出</button>`;
+            ${currentUser.admin ? navIcon('admin.html', '管理後台', 'fa-user-shield', { id: 'adminLink' }) : ''}
+            <span class="nav-icon" id="loginUserName" tabindex="0"><i class="fas fa-user" aria-hidden="true"></i><span class="nav-label"><span>${escapeHtml(currentUser.name)}</span></span></span>
+            <button class="nav-icon" id="logoutButton"><i class="fas fa-sign-out-alt" aria-hidden="true"></i><span class="nav-label"><span>登出</span></span></button>`;
         document.getElementById('logoutButton').addEventListener('click', logout);
         refreshUnread();
     } else {
-        userArea.innerHTML = `
-            <a class="btn btn-warning btn-sm" href="${loginUrl()}" id="loginLink"><i class="fas fa-sign-in-alt"></i> 登入</a>
-            <a class="btn btn-outline-light btn-sm" href="register.html" id="registerLink">註冊</a>`;
+        userArea.innerHTML = navIcon('register.html', '註冊', 'fa-user-plus', { id: 'registerLink' })
+            + navIcon(loginUrl(), '登入', 'fa-user', { id: 'loginLink' });
     }
     return currentUser;
 }
@@ -242,7 +352,7 @@ function cartButton(book) {
         return '<a class="btn btn-outline-secondary btn-sm" href="cart.html"><i class="fas fa-check"></i> 已在購物車</a>';
     }
     return `<button class="btn btn-primary btn-sm add-to-cart" data-id="${escapeHtml(book.id)}">
-                <i class="fas fa-cart-plus"></i> 加入購物車</button>`;
+                <span class="cart-text">加入購物車</span><span class="cart-text pushed" aria-hidden="true">加入購物車</span>${CART_PUSHER}</button>`;
 }
 
 function toCartItem(book) {

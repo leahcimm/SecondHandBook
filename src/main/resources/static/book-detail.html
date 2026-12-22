@@ -6,36 +6,22 @@
     <title>海大二手書交易平台｜書籍詳細資料</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css" rel="stylesheet">
-    <style>
-        .book-image-container {
-            min-height: 320px;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            background-color: #f8f9fa;
-            border-radius: 8px;
-            padding: 12px;
-        }
-        .book-image { max-width: 100%; max-height: 420px; object-fit: contain; }
-        .price { font-size: 1.75rem; font-weight: bold; color: #d63384; }
-        .condition { white-space: pre-wrap; overflow-wrap: anywhere; }
-        .similar-image { width: 72px; height: 72px; object-fit: cover; border-radius: 4px; }
-    </style>
+    <link href="css/site.css" rel="stylesheet">
 </head>
 <body>
 <nav id="navbar"></nav>
 
 <!-- US09 了解書籍資訊（T13）：book-detail.html?id=書籍編號。版面參考楊孟芸 55144bc 的 book-detail.html -->
-<div class="container mb-5" style="max-width: 1000px;">
+<main class="container page">
     <p><a href="index.html" class="text-decoration-none"><i class="fas fa-arrow-left"></i> 回書籍列表</a></p>
     <div id="message"></div>
-    <div id="bookDetail"></div>
+    <div id="bookDetail"><div class="loading-state">載入中…</div></div>
     <!-- 其他賣家的同一本書；沒有就不顯示這一區 -->
     <section id="similarSection" class="mt-5" hidden>
         <h2 class="h5 mb-3">其他賣家也在賣這本書</h2>
         <div id="similarBooks" class="list-group"></div>
     </section>
-</div>
+</main>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="js/common.js"></script>
@@ -44,7 +30,7 @@
     let book = null;
 
     function row(label, html, id) {
-        return `<dt class="col-sm-3 text-muted fw-normal">${label}</dt><dd class="col-sm-9"${id ? ` id="${id}"` : ''}>${html}</dd>`;
+        return `<div><dt>${label}</dt><dd${id ? ` id="${id}"` : ''}>${html}</dd></div>`;
     }
 
     // 聯絡方式只給登入的人看（後端沒登入時不會回傳）
@@ -58,17 +44,13 @@
             ? `${escapeHtml(book.conditionGrade)}：${escapeHtml(conditionDescription(book.conditionGrade))}` : '沒有提供';
         document.title = `海大二手書交易平台｜${book.title}`;
         document.getElementById('bookDetail').innerHTML = `
-            <div class="row g-4">
-                <div class="col-md-5">
-                    <div class="book-image-container">
-                        <img src="${escapeHtml(book.imageUrl)}" alt="《${escapeHtml(book.title)}》的照片" class="book-image">
-                    </div>
-                </div>
-                <div class="col-md-7">
-                    <h1 class="h3">${escapeHtml(book.title)}</h1>
-                    <p class="mb-2"><span class="badge ${BOOK_STATUS_BADGE[book.status] || 'bg-secondary'}" id="bookStatus">${escapeHtml(book.status)}</span></p>
-                    <p class="price mb-3">NT$ ${book.price}</p>
-                    <dl class="row mb-3">
+            <div class="detail">
+                <div class="cover cover-large">${book3dHtml(book.imageUrl, `《${book.title}》的照片`)}</div>
+                <div>
+                    <span class="badge ${BOOK_STATUS_BADGE[book.status] || 'bg-secondary'}" id="bookStatus">${escapeHtml(book.status)}</span>
+                    <h1>${escapeHtml(book.title)}</h1>
+                    <p class="price mt-2 mb-0">NT$ ${book.price}</p>
+                    <dl>
                         ${row('作者', escapeHtml(book.author || '沒有提供'))}
                         ${row('版次', escapeHtml(book.edition || '沒有提供'), 'edition')}
                         ${row('科目', escapeHtml(book.subject))}
@@ -107,7 +89,7 @@
         if (books.length === 0) return;
         document.getElementById('similarBooks').innerHTML = books.map(b => `
             <a class="list-group-item list-group-item-action d-flex align-items-center gap-3 similar-book" href="${bookDetailUrl(b.id)}">
-                <img src="${escapeHtml(b.imageUrl)}" alt="" class="similar-image">
+                <img src="${escapeHtml(b.imageUrl)}" alt="" class="photo">
                 <span class="flex-grow-1">
                     <strong>NT$ ${b.price}</strong>
                     <span class="d-block small">書況：${escapeHtml(b.conditionGrade || '沒有提供')}・${escapeHtml(deliveryText(b))}</span>
@@ -120,9 +102,12 @@
 
     document.getElementById('bookDetail').addEventListener('click', function (e) {
         if (e.target.closest('.add-to-cart') && addToCart(book)) {
+            flyToCart(document.querySelector('#bookDetail .front'));
             document.getElementById('cartArea').innerHTML = cartButton(book);
         }
     });
+
+    setupTilt(document.getElementById('bookDetail'));
 
     document.addEventListener('DOMContentLoaded', async function () {
         await renderNavbar(); // 先知道登入者是誰，才能判斷是不是自己的書
