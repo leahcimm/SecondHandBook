@@ -34,7 +34,7 @@ function whalePage(i) {
 
 const VERTEX = `
 attribute vec3 whale, whaleNormal, drift; attribute vec4 r;
-uniform float t, burst, camY, leave; uniform vec3 mouse, offset; uniform float size, turn;
+uniform float t, burst, camY, leave; uniform vec3 mouse, offset, sink; uniform float size, turn;
 varying vec2 vUv; varying vec3 vN, vW; varying float vTone;
 mat3 rot(vec3 a,float x){float s=sin(x),c=cos(x),o=1.-c;return mat3(o*a.x*a.x+c,o*a.x*a.y+a.z*s,o*a.z*a.x-a.y*s,o*a.x*a.y-a.z*s,o*a.y*a.y+c,o*a.y*a.z+a.x*s,o*a.z*a.x+a.y*s,o*a.y*a.z-a.x*s,o*a.z*a.z+c);}
 vec3 swim(vec3 p){
@@ -55,8 +55,12 @@ void main(){
   float w=arc*9.*(r.w-.5)+push*5.*(r.y-.3)+sin(t*2.+r.x*40.)*.16+f*t*(r.w-.5)*1.4;
   vec3 T=normalize(cross(abs(n.y)>.95?vec3(1,0,0):vec3(0,1,0),n)); mat3 M=rot(normalize(r.yzw-.5),w)*mat3(T,cross(n,T),n);
   vec3 q=position; q.z+=sin(q.x*9.+t*3.+r.x*9.)*.02+q.x*q.x*2.5;
-  float stay=step(r.z,.05); q*=(.75+r.w*.6)*size*mix(1.,stay*1.25,smoothstep(.45,1.,f))*(1.-leave);
-  vW=P+M*q; vN=M*vec3(-position.x*3.,0.,1.); vTone=r.w; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.);
+  float stay=step(r.z,.05); q*=(.75+r.w*.6)*size*mix(1.,stay*1.25,smoothstep(.45,1.,f));
+  // 塌縮：繞著奇異點越轉越快、被拉長，最後縮成一個點
+  vec3 v=M*q, rel=P-sink; float k=smoothstep(r.x*.35,r.x*.35+.65,leave), turnIn=k*k*9./(1.+length(rel.xy)*.18), cs=cos(turnIn), sn=sin(turnIn);
+  rel.xy=mat2(cs,sn,-sn,cs)*rel.xy; rel*=pow(1.-k,1.6);
+  vec3 pull=normalize(rel+.0001); v=(v+pull*dot(v,pull)*k*7.)*(1.-k*k*k);
+  vW=sink+rel+v; vN=M*vec3(-position.x*3.,0.,1.); vTone=r.w; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.);
 }`;
 
 const FRAGMENT = `
@@ -85,24 +89,22 @@ void main(){float y=vUv.y;
   float up=smoothstep(0.,1.,clamp(day*2.-y,0.,1.)); c=mix(c,dawn,up*(1.-up)*1.6); c=mix(c,base,up)+star;
   c+=(h(vUv*900.+t)-.5)*.018*(1.-up); gl_FragColor=vec4(c,1.);}`;
 
-// ===== 游標黑洞：書頁散開後，游標周圍的背景像經過重力透鏡一樣彎曲 =====
-// 書頁和天空先畫到一張貼圖，再用這個 shader 貼到畫面。偏折量是 E²/r，離游標越近彎得越多。
+// ===== 重力透鏡：游標本身看不見，但經過它旁邊的書頁和星光會彎曲 =====
+// 書頁和天空先畫到一張貼圖，再用這個 shader 貼到畫面。偏折量是 E²/r，離中心越近彎得越多；
+// 正中心把偏折收回來，才不會出現破碎的影像。well 是書頁塌縮時畫面中央的奇異點。
 const LENS = `
-uniform sampler2D view; uniform vec2 hole; uniform float power, aspect, t; uniform vec3 glow; varying vec2 vUv;
-float h(vec2 p){return fract(sin(dot(p,vec2(12.9,78.2)))*43758.5);}
-float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+uniform sampler2D view; uniform vec2 hole, center; uniform float power, well, aspect; varying vec2 vUv;
+vec2 bend(vec2 at,float E){
+  vec2 d=(vUv-at)*vec2(aspect,1.); float r=max(length(d),.0001);
+  return -d/r*E*E/r*(1.-exp(-r*r/(E*E*.3)))*smoothstep(.9,.15,r)/vec2(aspect,1.);
+}
 void main(){
-  if(power<.01){gl_FragColor=texture2D(view,vUv);return;}
-  vec2 d=(vUv-hole)*vec2(aspect,1.); float r=max(length(d),.0001),E=.125*power,R=.042*power;
-  float bent=r-E*E/r*smoothstep(.75,.15,r);
-  vec3 c=texture2D(view,hole+d/r*bent/vec2(aspect,1.)).rgb;
-  c*=smoothstep(R,R*1.25,r);
-  // 吸積盤：後半圈被折到黑洞上下方，前半圈橫過黑洞前面；轉向我們的那一側比較亮
-  float a=.22; vec2 p=mat2(cos(a),-sin(a),sin(a),cos(a))*d; float side=1.+.55*clamp(p.x/(R*2.),-1.,1.);
-  float halo=exp(-pow((r-R*1.32)/(R*.13),2.))+.35*smoothstep(R*1.1,R*1.35,r)*exp(-(r-R*1.35)/(R*.45));
-  float q=length(p*vec2(1.,9.)),ang=atan(p.y*9.,p.x);
-  float disc=smoothstep(R*1.2,R*1.6,q)*smoothstep(R*3.4,R*1.7,q)*(p.y<0.||r>R*1.2?1.:0.)*(.55+.6*n(vec2(q/R*5.,ang*2.-t*1.6)));
-  c+=glow*side*(halo*.75+disc*.95)*power;
+  vec2 uv=vUv;
+  if(power>.01)uv+=bend(hole,.15*power);
+  if(well>.01)uv+=bend(center,.24*well);
+  vec3 c=texture2D(view,uv).rgb;
+  // 塌縮時中央是全黑的，沒有光能出來
+  float E=.24*well,r=length((vUv-center)*vec2(aspect,1.)); c*=mix(1.,smoothstep(E*.72,E*.98,r),smoothstep(.1,.6,well));
   gl_FragColor=vec4(c,1.);
 }`;
 
@@ -163,7 +165,7 @@ export function startScene(canvas, options = {}) {
     document.documentElement.classList.add('has-scene');
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
     renderer.autoClear = false;
-    const scene = new THREE.Scene(), front = new THREE.Scene(); // front 是書，不受黑洞影響
+    const scene = new THREE.Scene(), front = new THREE.Scene(); // front 是書，不會被彎曲
     const camera = new THREE.PerspectiveCamera(FOV, 1, .1, 200);
     front.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture;
     front.environmentIntensity = .55;
@@ -172,7 +174,7 @@ export function startScene(canvas, options = {}) {
 
     const uniforms = {
         t: { value: 0 }, burst: { value: 0 }, day: { value: 0 }, camY: { value: 0 }, leave: { value: 0 },
-        mouse: { value: new THREE.Vector3(99, 99, 0) }, offset: { value: new THREE.Vector3() },
+        mouse: { value: new THREE.Vector3(99, 99, 0) }, sink: { value: new THREE.Vector3() }, offset: { value: new THREE.Vector3() },
         size: { value: 1 }, turn: { value: -.62 }, stars: { value: 0 }
     };
     // 顏色都從 css/site.css 的變數讀，shader 直接用 sRGB 數值，不做線性轉換
@@ -220,7 +222,7 @@ export function startScene(canvas, options = {}) {
 
     const target = new THREE.WebGLRenderTarget(1, 1, { samples: 4, wrapS: THREE.MirroredRepeatWrapping, wrapT: THREE.MirroredRepeatWrapping });
     const lens = { view: { value: target.texture }, hole: { value: new THREE.Vector2(.5, .5) }, power: { value: 0 }, aspect: { value: 1 },
-        t: uniforms.t, glow: uniforms.glow };
+        center: { value: new THREE.Vector2(.5, .6) }, well: { value: 0 } };
     const lensQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
         depthTest: false, depthWrite: false, uniforms: lens, fragmentShader: LENS,
         vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}'
@@ -228,10 +230,9 @@ export function startScene(canvas, options = {}) {
     lensQuad.frustumCulled = false;
 
     const pointer = new THREE.Vector2(9, 9), eased = new THREE.Vector2(), look = new THREE.Vector2();
-    let overText = false, holeSize = 0;
+    let holeSize = 0;
     addEventListener('pointermove', e => {
         pointer.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
-        overText = Boolean(e.target.closest?.('.popular-card > div, .popular > h2, .popular > p, .site-nav a')); // 黑洞縮小，不擋文字
     });
 
     function resize() {
@@ -281,7 +282,8 @@ export function startScene(canvas, options = {}) {
         uniforms.t.value = time;
         uniforms.burst.value = options.login ? 0 : smooth(viewport, .05, .95);
         uniforms.day.value = options.login ? 0 : smooth(viewport, .25, .95);
-        uniforms.leave.value = options.login ? 0 : smooth(scroll, end - innerHeight * .9, end - innerHeight * .1);
+        const fallStart = Math.max(end - innerHeight * 1.2, innerHeight * .35);
+        uniforms.leave.value = options.login ? 0 : smooth(scroll, fallStart, Math.max(end - innerHeight * .3, fallStart + innerHeight * .35));
         // 相機位置和頁面同步往下，才有一路往下潛的感覺
         const y = options.login ? 0 : -scrollY / innerHeight * HALF_HEIGHT * 2;
         uniforms.camY.value = y;
@@ -305,8 +307,10 @@ export function startScene(canvas, options = {}) {
                 Math.sin(time * .45 + index * 1.3) * .05 + velocity * .5);
             group.userData.open(.07 + .05 * Math.sin(time * 1.8 + index) + book.hover * .3 + Math.min(.25, Math.abs(velocity) * .8));
         });
+        uniforms.sink.value.set(0, y + HALF_HEIGHT * .2, 0);
+        lens.well.value = Math.sin(uniforms.leave.value * Math.PI);
         lens.hole.value.set(eased.x * .5 + .5, eased.y * .5 + .5);
-        holeSize = damp(holeSize, pointer.x > 8 ? 0 : overText ? .3 : 1, 7, dt);
+        holeSize = damp(holeSize, pointer.x > 8 ? 0 : 1, 7, dt);
         lens.power.value = holeSize * smooth(uniforms.burst.value, .35, .9) * (1 - uniforms.leave.value);
         renderer.setRenderTarget(target);
         renderer.clear();

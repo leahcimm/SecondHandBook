@@ -14,14 +14,14 @@
 <canvas class="scene-canvas" id="scene" aria-hidden="true"></canvas>
 
 <header class="intro">
-    <h1>用過的課本，<br>有人正在找</h1>
+    <h1>用過的課本，<br>可能有人在找</h1>
     <p>海大同學之間買賣二手課本，約在校內就能面交。</p>
     <a class="btn btn-light" href="#books">開始找書</a>
     <a class="scroll-guide" id="scrollGuide" href="#books">往下滑，看看大家在賣什麼
         <svg viewBox="0 0 46 46" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="23" cy="23" r="21.5"/><path d="M23 13v19M15 25l8 8 8-8"/></svg></a>
 </header>
 
-<!-- T29 熱門推薦：沒有符合的書、或正在搜尋和篩選時不顯示。往下捲時書會浮在不同深度（js/scene.js） -->
+<!-- T29 熱門推薦：沒有符合的書、或正在搜尋和篩選時不顯示。往下捲到底時，書頁會塌縮成一個點（js/scene.js） -->
 <section id="popularSection" class="popular" aria-labelledby="popularTitle" hidden>
     <h2 id="popularTitle">熱門推薦</h2>
     <p class="text-muted">最近 30 天最常被下單的書。同一本書有多位賣家時，顯示最便宜的那本。</p>
@@ -159,15 +159,17 @@
         });
     }
 
-    // 書捲進畫面時，從散開的書堆翻正、落到自己的位置
+    // 書捲進畫面時，從書頁塌縮的那個點旋轉著湧出來，落到自己的位置
     const arrivals = new IntersectionObserver(entries => entries.filter(entry => entry.isIntersecting).forEach(entry => {
         arrivals.unobserve(entry.target);
         entry.target.style.opacity = '';
-        const i = Number(entry.target.dataset.order) % 4, side = i < 2 ? -1 : 1;
+        const i = Number(entry.target.dataset.order) % 4, rect = entry.boundingClientRect;
+        const x = innerWidth / 2 - rect.left - rect.width / 2, y = innerHeight * .4 - rect.top - rect.height / 2;
         entry.target.animate([
-            { opacity: 0, transform: `perspective(1100px) translate3d(${side * -160}px, 260px, -500px) rotateX(-70deg) rotateZ(${side * 28}deg)` },
-            { opacity: 1, transform: 'perspective(1100px)' }
-        ], { duration: 950, delay: i * 90, easing: 'cubic-bezier(.2, 1, .3, 1)', fill: 'backwards' });
+            { opacity: 0, transform: `translate(${x}px, ${y}px) rotate(-200deg) scale(.01)` },
+            { opacity: 1, offset: .25 },
+            { opacity: 1, transform: 'translate(0, 0) rotate(0deg) scale(1)' }
+        ], { duration: 1100, delay: i * 80, easing: 'cubic-bezier(.16, 1, .3, 1)', fill: 'backwards' });
     }), { rootMargin: '0px 0px -8% 0px' });
 
     function enterCard(card, order) {

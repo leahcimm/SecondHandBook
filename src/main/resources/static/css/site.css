@@ -33,7 +33,7 @@
 
 /* ===== 基本 ===== */
 body {
-    overflow-x: clip; /* 書飛進飛出、手握書時會超出畫面 */
+    overflow-x: clip; /* 書飛進飛出時會超出畫面 */
     min-height: 100vh;
     display: flex;
     flex-direction: column;
@@ -114,7 +114,7 @@ html:not(.has-scene) .intro { background: linear-gradient(var(--scene-top), var(
 .intro h1 { margin: 0 0 1rem; font-size: clamp(3rem, 6vw, 6rem); font-weight: 700; line-height: 1.16; letter-spacing: -.03em; }
 .intro p { margin: 0 0 1.75rem; font-size: 1.125rem; }
 .btn-light, .btn-light:hover { background: #fff; border-color: #fff; color: #18212b; }
-.popular { width: 100%; max-width: 1180px; margin: 0 auto; padding: 14vh 1rem 0; }
+.popular { width: 100%; max-width: 1180px; margin: 0 auto; padding: 14vh 1rem 55vh; } /* 下方留白給書頁塌縮成奇異點 */
 .popular > h2 { margin: 0 0 .5rem; font-size: 3rem; }
 .popular > h2, .popular > p { width: fit-content; }
 /* 書頁飄過文字後面時，用頁面底色的光暈把字襯出來 */
@@ -170,8 +170,7 @@ html:not(.has-scene) .intro { background: linear-gradient(var(--scene-top), var(
 .book-card .card-action { margin-top: auto; padding-top: .85rem; }
 .condition { white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* 立體書：封面、書頁側面和倒影。--rx、--ry 由 common.js 的 setupTilt 跟著滑鼠更新。
-   指到時兩隻手從下面伸上來握住書，書先被拿起來，再跟著手輕輕晃 */
+/* 立體書：封面、書頁側面和倒影。--rx、--ry 由 common.js 的 setupTilt 跟著滑鼠更新 */
 .cover { display: flex; align-items: flex-end; justify-content: center; height: 300px; margin-bottom: 4rem; perspective: 900px; }
 .cover-large { height: 470px; }
 .book3d {
@@ -180,9 +179,7 @@ html:not(.has-scene) .intro { background: linear-gradient(var(--scene-top), var(
 }
 .cover:hover .book3d {
     transform: translateY(-20px) translateZ(50px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition-duration: .3s;
-    animation: held 3.2s .25s ease-in-out infinite;
 }
-@keyframes held { 0%, 100% { rotate: 0deg; translate: 0 0; } 25% { rotate: -2.2deg; translate: -4px 2px; } 75% { rotate: 2.2deg; translate: 4px -2px; } }
 .book3d img { display: block; width: auto; max-width: 100%; max-height: 272px; border-radius: 2px 3px 3px 2px; }
 .cover-large .book3d img { max-height: 430px; }
 .book3d .front { box-shadow: 0 24px 26px -20px rgb(0 0 0 / .8); }
@@ -196,26 +193,6 @@ html:not(.has-scene) .intro { background: linear-gradient(var(--scene-top), var(
     transition: opacity .3s var(--ease), top .5s var(--ease);
 }
 .cover:hover .mirror { top: calc(100% + 30px); opacity: .4; }
-.hand {
-    position: absolute; bottom: -34px; width: 104px; height: 182px; transform-style: preserve-3d; pointer-events: none;
-    opacity: 0; transform: translate(46px, 90px) rotate(16deg); transition: transform .45s var(--ease), opacity .2s var(--ease);
-}
-.hand.right { left: calc(100% - 38px); }
-.hand.left { right: calc(100% - 38px); transform: scaleX(-1) translate(46px, 90px) rotate(16deg); }
-.cover:hover .hand { opacity: 1; transform: none; }
-.cover:hover .hand.left { transform: scaleX(-1); }
-.hand svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.hand-back { transform: translateZ(-36px); -webkit-mask-image: linear-gradient(#000 66%, transparent 96%); mask-image: linear-gradient(#000 66%, transparent 96%); }
-.hand-thumb { transform: translateZ(3px); }
-.hand path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.glove-line, .glove-line path { stroke: #55616c; stroke-width: 20; }
-.glove, .glove path { stroke: #e3e8ec; stroke-width: 16.5; }
-.hand .glove-line .palm { stroke-width: 6; fill: #55616c; }
-.hand .glove .palm { stroke-width: 1; fill: #e3e8ec; }
-.hand .crease { stroke: #a3afb9; stroke-width: 1.6; }
-.hand .sleeve { fill: #c3ccd4; stroke: #55616c; stroke-width: 2; }
-.hand .cuff { fill: var(--accent); stroke: #55616c; stroke-width: 2; }
-
 /* 加入購物車：--cart-x 是購物車的位置。車前面的字被推出去，車後面露出同樣的字，所以每一圈接得起來 */
 @property --cart-x { syntax: '<length>'; inherits: true; initial-value: -62px; }
 .btn.add-to-cart { width: 168px; height: 42px; padding: 0; }
@@ -360,8 +337,12 @@ html:not(.has-scene) .auth { background: linear-gradient(var(--scene-top), var(-
 .site-footer { flex: none; margin-top: 3rem; padding: 2rem; text-align: center; color: var(--muted); font-size: var(--text-sm); }
 .site-footer strong { font-family: var(--serif); color: var(--ink); }
 
-/* 換頁時淡入淡出（支援的瀏覽器才有） */
+/* 換頁時舊頁往中心縮、新頁從中心展開（支援的瀏覽器才有） */
 @view-transition { navigation: auto; }
+::view-transition-old(root) { animation: fall-in .28s cubic-bezier(.6, 0, .9, .4) both; }
+::view-transition-new(root) { animation: come-out .42s var(--ease) both; }
+@keyframes fall-in { to { opacity: 0; transform: scale(.86); filter: blur(6px); } }
+@keyframes come-out { from { opacity: 0; transform: scale(1.08); } }
 
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; animation: none !important; }

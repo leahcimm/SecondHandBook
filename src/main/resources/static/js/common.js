@@ -120,23 +120,13 @@ document.addEventListener('pointermove', e => {
     button.style.setProperty('--y', `${e.clientY - rect.top}px`);
 });
 
-// 戴手套的手：back 是書後面的手指和手臂，thumb 是壓在封面上的拇指。左手是右手的鏡像（site.css）
-const HAND_BACK = `<svg class="hand-back" viewBox="0 0 120 210" aria-hidden="true">
-    <path class="sleeve" d="M50 128 88 116 120 210H64Z"/>
-    <g class="glove-line"><path d="M34 40H56M32 58H62M32 76H64M34 94H62"/><path class="palm" d="M58 46Q82 54 84 84T80 122L54 130Q46 104 48 84Z"/></g>
-    <g class="glove"><path d="M34 40H56M32 58H62M32 76H64M34 94H62"/><path class="palm" d="M58 46Q82 54 84 84T80 122L54 130Q46 104 48 84Z"/></g>
-    <path class="cuff" d="M48 128 86 114 91 128 53 142Z"/></svg>`;
-const HAND_THUMB = `<svg class="hand-thumb" viewBox="0 0 120 210" aria-hidden="true">
-    <path class="glove-line" d="M62 108Q44 104 20 82"/><path class="glove" d="M66 110Q44 104 20 82"/><path class="crease" d="M34 88Q37 92 35 97"/></svg>`;
-
-// 立體書的 HTML，照片網址要先跳脫。滑鼠指到時兩隻手會從下面伸上來握住書
+// 立體書的 HTML，照片網址要先跳脫
 function book3dHtml(imageUrl, alt = '') {
     const src = escapeHtml(imageUrl);
-    const hand = side => `<span class="hand ${side}">${HAND_BACK}${HAND_THUMB}</span>`;
-    return `<span class="book3d"><img class="front" src="${src}" alt="${escapeHtml(alt)}"><span class="leaves"></span>${hand('left')}${hand('right')}<img class="mirror" src="${src}" alt=""></span>`;
+    return `<span class="book3d"><img class="front" src="${src}" alt="${escapeHtml(alt)}"><span class="leaves"></span><img class="mirror" src="${src}" alt=""></span>`;
 }
 
-// 滑鼠在封面上移動時，書跟著手轉
+// 滑鼠在封面上移動時，書跟著轉
 function setupTilt(container) {
     container.addEventListener('pointermove', e => {
         const cover = e.target.closest('.cover');
