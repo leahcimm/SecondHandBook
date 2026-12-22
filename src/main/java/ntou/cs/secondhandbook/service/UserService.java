@@ -1,6 +1,8 @@
 package ntou.cs.secondhandbook.service;
 
 import ntou.cs.secondhandbook.exception.InvalidUserException;
+import ntou.cs.secondhandbook.exception.UserNotFoundException;
+import ntou.cs.secondhandbook.model.AccountSummary;
 import ntou.cs.secondhandbook.model.LoginUser;
 import ntou.cs.secondhandbook.model.RegisterForm;
 import ntou.cs.secondhandbook.model.User;
@@ -12,10 +14,12 @@ import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-// US01 註冊帳號（FR-AC-01）。登入由 Spring Security 處理，見 config/SecurityConfig。
+// US01 註冊帳號（FR-AC-01）、US08 停用帳號（FR-AD-02）。登入由 Spring Security 處理，見 config/SecurityConfig。
 @Service
 public class UserService {
 
@@ -26,6 +30,8 @@ public class UserService {
     // BCrypt 只看前 72 個位元組，超過的部分會被忽略，所以直接擋下
     static final int MAX_PASSWORD_BYTES = 72;
 
+    static final int MAX_DISABLE_REASON_LENGTH = 200;
+
     // 一般的 Email 格式：名稱@網域.後綴，不能有空白
     private static final Pattern EMAIL_FORMAT = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
 
@@ -34,6 +40,9 @@ public class UserService {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private OrderService orderService;
 
     public LoginUser register(RegisterForm form) {
         if (isBlank(form.getName())) {
@@ -92,9 +101,59 @@ public class UserService {
         user.setName(name);
         user.setContact(contact);
         user.setRole(User.ROLE_ADMIN);
+        // 這個 Email 如果原本是被停用的一般帳號，不恢復的話管理員會登不進來
+        user.setDisabled(false);
+        user.setDisabledReason(null);
+        user.setDisabledAt(null);
         user.setPasswordHash(passwordEncoder.encode(password));
         userRepository.save(user);
         return created;
+    }
+
+    // ===== US08 停用帳號（只有管理員能呼叫，權限在 SecurityConfig 的 /api/admin/** 檢查） =====
+
+    // 所有帳號，新註冊的在前
+    public List<AccountSummary> findAccounts() {
+        return userRepository.findAll().stream()
+                .sorted(Comparator.comparing(User::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(AccountSummary::from)
+                .toList();
+    }
+
+    // 停用：不能登入、已登入的立刻失效（SecurityConfig）、上架中的書不公開（BookService），
+    // 「待賣家回覆」的訂單自動取消。「待交付」的訂單不動，由對方確認或取消。
+    // 一定先停用、再取消訂單，而且不包成 Transaction：停用要馬上讓別人看到，
+    // 同時送出的訂單才會在 OrderService.createOrder 的第二次檢查被擋下。
+    public AccountSummary disable(String id, String reason) {
+        if (isBlank(reason)) {
+            throw new InvalidUserException("請填寫停用原因");
+        }
+        String trimmed = reason.trim();
+        if (trimmed.length() > MAX_DISABLE_REASON_LENGTH) {
+            throw new InvalidUserException("停用原因不可超過 " + MAX_DISABLE_REASON_LENGTH + " 字");
+        }
+        if (findUser(id).isAdmin()) {
+            throw new InvalidUserException("不能停用管理員帳號");
+        }
+        if (userRepository.disableIf(id, trimmed, LocalDateTime.now()) == 0) {
+            throw new InvalidUserException("這個帳號已經停用");
+        }
+        orderService.cancelWaitingOrdersOf(id);
+        return AccountSummary.from(findUser(id));
+    }
+
+    // 恢復：可以再登入，上架中的書重新出現。停用時取消的訂單不會復原
+    public AccountSummary enable(String id) {
+        findUser(id);
+        if (userRepository.enableIf(id) == 0) {
+            throw new InvalidUserException("這個帳號沒有被停用");
+        }
+        return AccountSummary.from(findUser(id));
+    }
+
+    private User findUser(String id) {
+        return userRepository.findById(id)
+                .orElseThrow(() -> new UserNotFoundException("User not found with id " + id));
     }
 
     // Email 不分大小寫，前後空白也去掉；登入時也用同樣的方式比對

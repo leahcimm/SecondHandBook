@@ -68,7 +68,7 @@ function escapeHtml(text) {
 // ===== 共用導覽列和登入者 =====
 // 每一頁放 <nav id="navbar"></nav>，再 await renderNavbar()，拿到登入者（沒登入是 null）。
 // 登入者的資料是 {id, name, email, contact, admin}，從後端 GET /api/auth/me 取得（T05）。
-// admin 是 true 時導覽列多一個「審核書籍」（T06）；只是決定要不要顯示，真正的權限由後端檢查。
+// admin 是 true 時導覽列多一個「管理後台」（T06 審核書籍、T22 帳號管理）；只是決定要不要顯示，真正的權限由後端檢查。
 let currentUser = null;
 
 async function renderNavbar() {
@@ -93,7 +93,7 @@ async function renderNavbar() {
     const userArea = document.getElementById('userArea');
     if (currentUser) {
         userArea.innerHTML = `
-            ${currentUser.admin ? '<a class="btn btn-warning btn-sm" href="admin.html" id="adminLink"><i class="fas fa-user-shield"></i> 審核書籍</a>' : ''}
+            ${currentUser.admin ? '<a class="btn btn-warning btn-sm" href="admin.html" id="adminLink"><i class="fas fa-user-shield"></i> 管理後台</a>' : ''}
             <span class="text-white" id="loginUserName"><i class="fas fa-user"></i> ${escapeHtml(currentUser.name)}</span>
             <button class="btn btn-outline-light btn-sm" id="logoutButton"><i class="fas fa-sign-out-alt"></i> 登出</button>`;
         document.getElementById('logoutButton').addEventListener('click', logout);

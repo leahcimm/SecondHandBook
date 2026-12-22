@@ -1,5 +1,6 @@
 package ntou.cs.secondhandbook;
 
+import ntou.cs.secondhandbook.repository.UserRepository;
 import ntou.cs.secondhandbook.exception.ForbiddenOperationException;
 import ntou.cs.secondhandbook.exception.InvalidOrderException;
 import ntou.cs.secondhandbook.model.Book;
@@ -44,6 +45,9 @@ class OrderServiceTest {
 
     @Mock
     private BookRepository bookRepository;
+
+    @Mock
+    private UserRepository userRepository;
 
     @InjectMocks
     private OrderService orderService;

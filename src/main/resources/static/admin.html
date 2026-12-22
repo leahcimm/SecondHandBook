@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>海大二手書交易平台｜審核書籍</title>
+    <title>海大二手書交易平台｜管理後台</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css" rel="stylesheet">
     <style>
@@ -16,10 +16,29 @@
 <!-- US07 審核書籍（T06）：管理員看待審核的書，核准或退回。退回一定要填原因。
      只有管理員看得到這頁的資料；不是管理員時後端回 403，這裡顯示提示。 -->
 <div class="container" style="max-width: 900px;">
-    <h1 class="h3 mb-3">審核書籍</h1>
-    <p class="text-muted small">核准後書會變成「上架中」，出現在書籍列表。退回要填原因，賣家可以在「我的刊登」看到。</p>
+    <h1 class="h3 mb-3">管理後台</h1>
+    <ul class="nav nav-tabs mb-3" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="booksTab" data-bs-toggle="tab" data-bs-target="#booksPane"
+                    type="button" role="tab" aria-controls="booksPane" aria-selected="true">審核書籍</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="accountsTab" data-bs-toggle="tab" data-bs-target="#accountsPane"
+                    type="button" role="tab" aria-controls="accountsPane" aria-selected="false">帳號管理</button>
+        </li>
+    </ul>
     <div id="message"></div>
-    <div id="bookList"></div>
+    <div class="tab-content">
+        <div class="tab-pane show active" id="booksPane" role="tabpanel" aria-labelledby="booksTab">
+            <p class="text-muted small">核准後書會變成「上架中」，出現在書籍列表。退回要填原因，賣家可以在「我的刊登」看到。</p>
+            <div id="bookList"></div>
+        </div>
+        <!-- US08 帳號管理（T22） -->
+        <div class="tab-pane" id="accountsPane" role="tabpanel" aria-labelledby="accountsTab">
+            <p class="text-muted small">停用後對方不能登入，「上架中」的書不會出現在列表，「待賣家回覆」的訂單會自動取消；「待交付」的訂單不變。停用要填原因，對方登入時會看到。恢復後書會重新出現，但已取消的訂單不會復原。</p>
+            <div id="accountList"></div>
+        </div>
+    </div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
@@ -116,6 +135,97 @@
         }
     });
 
+    // ===== US08 帳號管理 =====
+
+    function accountAction(account) {
+        if (account.admin) return '<span class="text-muted small">管理員不能停用</span>';
+        if (account.disabled) {
+            return `<button class="btn btn-outline-success btn-sm enable-button">
+                        <i class="fas fa-undo"></i> 恢復</button>`;
+        }
+        return `<div class="input-group input-group-sm">
+                    <input type="text" class="form-control disable-reason-input" maxlength="200"
+                           placeholder="停用原因（必填）" aria-label="停用原因">
+                    <button class="btn btn-outline-danger disable-button"><i class="fas fa-ban"></i> 停用</button>
+                </div>
+                <div class="invalid-feedback">請填寫停用原因</div>`;
+    }
+
+    function renderAccounts(accounts) {
+        document.getElementById('accountList').innerHTML = accounts.map(account => `
+            <div class="card mb-2 account-card" data-id="${escapeHtml(account.id)}" data-name="${escapeHtml(account.name)}">
+                <div class="card-body py-2 d-flex flex-wrap gap-3 align-items-center">
+                    <div class="flex-grow-1" style="min-width: 260px;">
+                        <span class="fw-bold">${escapeHtml(account.name)}</span>
+                        ${account.admin ? '<span class="badge bg-warning text-dark">管理員</span>' : ''}
+                        <span class="badge ${account.disabled ? 'bg-danger' : 'bg-success'}">${account.disabled ? '已停用' : '正常'}</span>
+                        <div class="small text-muted">${escapeHtml(account.email)}・註冊時間：${escapeHtml(formatTime(account.createdAt))}</div>
+                        ${account.disabled ? `<div class="small text-danger">停用原因：${escapeHtml(account.disabledReason)}（${escapeHtml(formatTime(account.disabledAt))}）</div>` : ''}
+                    </div>
+                    <div style="min-width: 300px;">${accountAction(account)}</div>
+                </div>
+            </div>`).join('');
+    }
+
+    async function loadAccounts() {
+        try {
+            renderAccounts(await api('/api/admin/users'));
+        } catch (error) {
+            document.getElementById('accountList').innerHTML =
+                `<div class="alert alert-danger">無法載入帳號：${escapeHtml(error.message)}</div>`;
+        }
+    }
+
+    document.getElementById('accountList').addEventListener('click', async function (e) {
+        const button = e.target.closest('.disable-button, .enable-button');
+        if (!button) return;
+        const card = button.closest('.account-card');
+        const url = `/api/admin/users/${encodeURIComponent(card.dataset.id)}`;
+        const disabling = button.classList.contains('disable-button');
+        let reason;
+        if (disabling) {
+            // 原因留白就提示補填，不送出（後端也會擋）
+            const input = card.querySelector('.disable-reason-input');
+            reason = input.value.trim();
+            if (!reason) {
+                input.classList.add('is-invalid');
+                card.querySelector('.invalid-feedback').style.display = 'block';
+                input.focus();
+                return;
+            }
+        }
+        button.disabled = true;
+        try {
+            if (disabling) {
+                await api(`${url}/disable`, { method: 'POST', body: JSON.stringify({ reason }) });
+                showAlert('message', 'success', `已停用 ${card.dataset.name}，原因：${reason}`);
+            } else {
+                await api(`${url}/enable`, { method: 'POST' });
+                showAlert('message', 'success', `已恢復 ${card.dataset.name} 的帳號。`);
+            }
+        } catch (error) {
+            showAlert('message', 'danger', `${disabling ? '停用' : '恢復'}失敗：${error.message}`);
+        }
+        loadAccounts();
+    });
+
+    document.getElementById('accountList').addEventListener('input', function (e) {
+        if (e.target.classList.contains('disable-reason-input')) {
+            e.target.classList.remove('is-invalid');
+            e.target.closest('.account-card').querySelector('.invalid-feedback').style.display = '';
+        }
+    });
+
+    // 切換分頁時清掉上一個分頁的訊息，並重新載入帳號
+    document.getElementById('accountsTab').addEventListener('show.bs.tab', () => {
+        document.getElementById('message').innerHTML = '';
+        loadAccounts();
+    });
+    document.getElementById('booksTab').addEventListener('show.bs.tab', () => {
+        document.getElementById('message').innerHTML = '';
+        loadBooks();
+    });
+
     document.addEventListener('DOMContentLoaded', async function () {
         const user = await renderNavbar();
         if (!user) {
@@ -123,8 +233,9 @@
             return;
         }
         if (!user.admin) {
+            document.querySelector('.nav-tabs').hidden = true;
             document.getElementById('bookList').innerHTML =
-                '<div class="alert alert-warning" id="notAdmin">只有管理員可以審核書籍。</div>';
+                '<div class="alert alert-warning" id="notAdmin">只有管理員可以使用管理後台。</div>';
             return;
         }
         loadBooks();

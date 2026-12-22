@@ -1,5 +1,6 @@
 package ntou.cs.secondhandbook;
 
+import ntou.cs.secondhandbook.repository.UserRepository;
 import ntou.cs.secondhandbook.exception.InvalidBookException;
 import ntou.cs.secondhandbook.exception.ResourceNotFoundException;
 import ntou.cs.secondhandbook.model.Book;
@@ -37,6 +38,9 @@ class BookServiceTest {
 
     @Mock
     private OrderService orderService;
+
+    @Mock
+    private UserRepository userRepository;
 
     @InjectMocks
     private BookService bookService;

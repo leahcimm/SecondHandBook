@@ -1,5 +1,6 @@
 package ntou.cs.secondhandbook;
 
+import ntou.cs.secondhandbook.repository.UserRepository;
 import ntou.cs.secondhandbook.config.SecurityConfig;
 import ntou.cs.secondhandbook.controller.BookController;
 import ntou.cs.secondhandbook.controller.CurrentUser;
@@ -39,6 +40,9 @@ class BookControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockBean
+    private UserRepository userRepository; // SecurityConfig 用它確認帳號有沒有被停用（T22）
 
     @MockBean
     private BookService bookService;

@@ -5,6 +5,7 @@ import ntou.cs.secondhandbook.model.LoginUser;
 import ntou.cs.secondhandbook.model.RegisterForm;
 import ntou.cs.secondhandbook.model.User;
 import ntou.cs.secondhandbook.repository.UserRepository;
+import ntou.cs.secondhandbook.service.OrderService;
 import ntou.cs.secondhandbook.service.UserService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -30,6 +31,9 @@ class UserServiceTest {
 
     @Spy
     private PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+
+    @Mock
+    private OrderService orderService;
 
     @InjectMocks
     private UserService userService;

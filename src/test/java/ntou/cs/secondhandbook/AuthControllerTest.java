@@ -7,6 +7,7 @@ import ntou.cs.secondhandbook.exception.InvalidUserException;
 import ntou.cs.secondhandbook.model.LoginUser;
 import ntou.cs.secondhandbook.model.User;
 import ntou.cs.secondhandbook.repository.UserRepository;
+import ntou.cs.secondhandbook.service.AccountAuthenticationProvider;
 import ntou.cs.secondhandbook.service.AccountDetailsService;
 import ntou.cs.secondhandbook.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,7 +37,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 // US01 註冊、登入、登出的 API。登入走真的 Spring Security 流程（BCrypt 比對、存進 Session），只有資料庫是假的
 @WebMvcTest(AuthController.class)
-@Import({SecurityConfig.class, CurrentUser.class, AccountDetailsService.class})
+@Import({SecurityConfig.class, CurrentUser.class, AccountDetailsService.class,
+        AccountAuthenticationProvider.class})
 class AuthControllerTest {
 
     @Autowired

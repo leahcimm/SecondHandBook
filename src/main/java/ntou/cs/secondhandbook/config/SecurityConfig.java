@@ -2,16 +2,19 @@ package ntou.cs.secondhandbook.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
+import ntou.cs.secondhandbook.repository.UserRepository;
 import ntou.cs.secondhandbook.service.AccountDetails;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 
 import java.io.IOException;
 import java.util.Map;
@@ -31,12 +34,15 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper,
+                                                   UserRepository userRepository) throws Exception {
         http
                 // CSRF 關掉，改靠 Session Cookie 的 SameSite=Lax（application.properties），2026-11-17 Michael 決定
                 .csrf(AbstractHttpConfigurer::disable)
+                // US08：已登入的人被停用後，下一次呼叫 API 就失效
+                .addFilterBefore(new DisabledAccountFilter(userRepository), AnonymousAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
-                        // T06：審核書籍只有管理員能用（沒登入 401、不是管理員 403）
+                        // T06、US08：審核書籍、帳號管理只有管理員能用（沒登入 401、不是管理員 403）
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         // T06：我的刊登要登入。要寫在下面的 /api/books/** 前面，不然會被當成不用登入
                         .requestMatchers(HttpMethod.GET, "/api/books/mine").authenticated()
@@ -58,9 +64,16 @@ public class SecurityConfig {
                             AccountDetails details = (AccountDetails) authentication.getPrincipal();
                             writeJson(response, objectMapper, HttpServletResponse.SC_OK, details.getLoginUser());
                         })
-                        .failureHandler((request, response, exception) ->
+                        .failureHandler((request, response, exception) -> {
+                            // DisabledException 只在密碼正確時丟出（AccountAuthenticationProvider），可以說明原因
+                            if (exception instanceof DisabledException) {
+                                writeJson(response, objectMapper, HttpServletResponse.SC_FORBIDDEN,
+                                        Map.of("message", exception.getMessage()));
+                            } else {
                                 writeJson(response, objectMapper, HttpServletResponse.SC_UNAUTHORIZED,
-                                        Map.of("message", "Email 或密碼錯誤"))))
+                                        Map.of("message", "Email 或密碼錯誤"));
+                            }
+                        }))
                 .logout(logout -> logout
                         .logoutUrl(LOGOUT_URL)
                         .logoutSuccessHandler((request, response, authentication) ->
@@ -71,7 +84,8 @@ public class SecurityConfig {
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, exception) ->
                                 writeJson(response, objectMapper, HttpServletResponse.SC_UNAUTHORIZED,
-                                        Map.of("message", "請先登入")))
+                                        Map.of("message", request.getAttribute(DisabledAccountFilter.DISABLED_ATTRIBUTE) != null
+                                                ? "帳號已停用" : "請先登入")))
                         .accessDeniedHandler((request, response, exception) ->
                                 writeJson(response, objectMapper, HttpServletResponse.SC_FORBIDDEN,
                                         Map.of("message", "只有管理員可以使用這個功能"))));

@@ -11,6 +11,7 @@ import ntou.cs.secondhandbook.model.OrderForm;
 import ntou.cs.secondhandbook.model.OrderItem;
 import ntou.cs.secondhandbook.repository.BookRepository;
 import ntou.cs.secondhandbook.repository.OrderRepository;
+import ntou.cs.secondhandbook.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +24,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 // 訂單流程：US04 送出訂單、US05 處理訂單、US11 確認收書與取消（FR-OD-02～05）
 // 訂單狀態和書籍狀態要一起變，見需求文件第 6 章。
@@ -48,6 +50,9 @@ public class OrderService {
 
     @Autowired
     private BookRepository bookRepository;
+
+    @Autowired
+    private UserRepository userRepository;
 
     // ===== US04 送出訂單 =====
 
@@ -87,6 +92,7 @@ public class OrderService {
         if (sellerId.equals(buyer.id())) {
             throw new InvalidOrderException("不能購買自己刊登的書");
         }
+        requireAccountsActive(buyer.id(), sellerId);
 
         // 寄送：每本都要可寄送；同一位賣家的書裝成一包，運費只收一次，取最高的那本（2026-11-17 Michael 決定）
         int shippingFee = 0;
@@ -113,7 +119,38 @@ public class OrderService {
         LocalDateTime now = LocalDateTime.now();
         order.setCreatedAt(now);
         order.setUpdatedAt(now);
-        return orderRepository.save(order);
+        Order saved = orderRepository.save(order);
+        // 存好後再確認一次：剛才檢查完、存檔前帳號可能剛被停用。
+        // 停用是先改帳號、再找訂單取消，所以不是那邊找到這筆訂單，就是這裡看到已停用，不會漏掉
+        try {
+            requireAccountsActive(buyer.id(), sellerId);
+        } catch (InvalidOrderException e) {
+            orderRepository.changeStatusIf(saved.getId(), Order.STATUS_WAITING_SELLER, Order.STATUS_CANCELLED,
+                    LocalDateTime.now());
+            throw e;
+        }
+        return saved;
+    }
+
+    // US08：買家或賣家被停用就不能下單
+    private void requireAccountsActive(String buyerId, String sellerId) {
+        if (userRepository.existsByIdAndDisabledTrue(buyerId)) {
+            throw new InvalidOrderException("帳號已停用，不能下單");
+        }
+        if (userRepository.existsByIdAndDisabledTrue(sellerId)) {
+            throw new InvalidOrderException("這位賣家目前無法交易，不能下單");
+        }
+    }
+
+    // US08：帳號停用後，把他買的和賣的「待賣家回覆」訂單取消。這時書還沒保留，不用動書。
+    // 要先停用帳號再呼叫。改到 0 筆代表剛好被接受、拒絕或取消，就維持那個結果
+    void cancelWaitingOrdersOf(String userId) {
+        LocalDateTime now = LocalDateTime.now();
+        Stream.concat(
+                orderRepository.findByStatusAndBuyerId(Order.STATUS_WAITING_SELLER, userId).stream(),
+                orderRepository.findByStatusAndSellerId(Order.STATUS_WAITING_SELLER, userId).stream())
+                .forEach(order -> orderRepository.changeStatusIf(order.getId(),
+                        Order.STATUS_WAITING_SELLER, Order.STATUS_CANCELLED, now));
     }
 
     // ===== 查詢 =====

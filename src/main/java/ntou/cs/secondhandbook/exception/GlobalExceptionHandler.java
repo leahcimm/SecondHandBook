@@ -83,6 +83,11 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
     }
 
+    @ExceptionHandler(UserNotFoundException.class)
+    public ResponseEntity<Map<String, String>> handleUserNotFound(UserNotFoundException ex) {
+        return ResponseEntity.status(404).body(Map.of("message", "找不到這個帳號"));
+    }
+
     @ExceptionHandler(MissingUserException.class)
     public ResponseEntity<Map<String, String>> handleMissingUser(MissingUserException ex) {
         return ResponseEntity.status(401).body(Map.of("message", ex.getMessage()));

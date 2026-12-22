@@ -2,6 +2,7 @@ package ntou.cs.secondhandbook;
 
 import com.mongodb.MongoException;
 import jakarta.servlet.ServletException;
+import ntou.cs.secondhandbook.repository.UserRepository;
 import ntou.cs.secondhandbook.config.SecurityConfig;
 import ntou.cs.secondhandbook.controller.CurrentUser;
 import ntou.cs.secondhandbook.controller.OrderController;
@@ -48,6 +49,9 @@ class OrderControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockBean
+    private UserRepository userRepository; // SecurityConfig 用它確認帳號有沒有被停用（T22）
 
     @MockBean
     private OrderService orderService;

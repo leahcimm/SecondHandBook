@@ -22,6 +22,11 @@ public interface OrderRepository extends MongoRepository<Order, String> {
     // 某個狀態、而且含有其中任一本書的訂單（查 items.bookId）。T11 接受訂單時用來找同一本書的其他訂單
     List<Order> findByStatusAndItemsBookIdIn(String status, Collection<String> bookIds);
 
+    // 停用帳號時（US08）找這個人還在「待賣家回覆」的訂單，買的和賣的分開查
+    List<Order> findByStatusAndBuyerId(String status, String buyerId);
+
+    List<Order> findByStatusAndSellerId(String status, String sellerId);
+
     // ===== 條件更新（T14）：訂單狀態還是 expected 才改，回傳改到幾筆（0 代表狀態已經被別人改掉） =====
 
     @Query("{ '_id': ?0, 'status': ?1 }")

@@ -6,7 +6,9 @@ import ntou.cs.secondhandbook.exception.ResourceNotFoundException;
 import ntou.cs.secondhandbook.model.Book;
 import ntou.cs.secondhandbook.model.BookForm;
 import ntou.cs.secondhandbook.model.LoginUser;
+import ntou.cs.secondhandbook.model.User;
 import ntou.cs.secondhandbook.repository.BookRepository;
+import ntou.cs.secondhandbook.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +20,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class BookService {
@@ -59,8 +62,12 @@ public class BookService {
     @Autowired
     private OrderService orderService;
 
+    @Autowired
+    private UserRepository userRepository;
+
     // US03：瀏覽書籍列表，可用書名關鍵字、科目、書況等級篩選（都可以不填），再依 sort 排序。
-    // T06：只顯示「上架中」的書；待審核、已退回、保留中、已售出都不出現在列表
+    // T06：只顯示「上架中」的書；待審核、已退回、保留中、已售出都不出現在列表。
+    // US08：賣家被停用的書也不出現。書的狀態不變，恢復帳號後就會再出現
     public List<Book> findBooks(String keyword, String subject, String conditionGrade, String sort) {
         boolean hasKeyword = !isBlank(keyword);
         boolean hasSubject = !isBlank(subject);
@@ -77,17 +84,20 @@ public class BookService {
             books = repository.findByStatus(status);
         }
 
+        Set<String> disabledSellers = disabledSellerIds();
         return books.stream()
+                .filter(b -> !isSellerIn(disabledSellers, b))
                 .filter(b -> isBlank(conditionGrade) || conditionGrade.equals(b.getConditionGrade()))
                 .sorted(comparatorFor(sort))
                 .toList();
     }
 
     // 看一本書。待審核、已退回的書還沒公開（US07）、已下架的書不再公開（US10），只有賣家本人和管理員看得到，其他人當作找不到。
+    // 賣家被停用時，「上架中」的書也一樣（US08）。保留中、已售出的書不受影響，買家還要看得到。
     // viewer 是 null 代表沒登入
     public Book getBookById(String id, LoginUser viewer) {
         Book book = findBook(id);
-        if (isHidden(book) && !canSeeHidden(book, viewer)) {
+        if (!canSeeHidden(book, viewer) && (isHidden(book) || isOnSaleByDisabledSeller(book))) {
             throw new ResourceNotFoundException("Book not found with id " + id);
         }
         return book;
@@ -96,10 +106,12 @@ public class BookService {
     // US09：其他賣家正在賣的同一本書，便宜的在前。看不到這本書的人也查不到
     public List<Book> findSimilarBooks(String id, LoginUser viewer) {
         Book book = getBookById(id, viewer);
+        Set<String> disabledSellers = disabledSellerIds();
         // 先讓資料庫用書名縮小範圍，再逐本比對書名、作者、版次
         return repository.findByStatusAndTitleContainingIgnoreCase(Book.STATUS_ON_SALE, book.getTitle().trim()).stream()
                 .filter(other -> !other.getId().equals(book.getId()))
                 .filter(other -> other.getSellerId() == null || !other.getSellerId().equals(book.getSellerId()))
+                .filter(other -> !isSellerIn(disabledSellers, other))
                 .filter(other -> isSameBook(book, other))
                 .sorted(CHEAPEST_FIRST)
                 .toList();
@@ -170,6 +182,20 @@ public class BookService {
     private static boolean isHidden(Book book) {
         return Book.STATUS_PENDING.equals(book.getStatus()) || Book.STATUS_REJECTED.equals(book.getStatus())
                 || Book.STATUS_DELISTED.equals(book.getStatus());
+    }
+
+    private boolean isOnSaleByDisabledSeller(Book book) {
+        return Book.STATUS_ON_SALE.equals(book.getStatus()) && book.getSellerId() != null
+                && userRepository.existsByIdAndDisabledTrue(book.getSellerId());
+    }
+
+    private Set<String> disabledSellerIds() {
+        return userRepository.findByDisabledTrue().stream().map(User::getId).collect(Collectors.toSet());
+    }
+
+    // 很舊的書可能沒有賣家編號
+    private static boolean isSellerIn(Set<String> sellerIds, Book book) {
+        return book.getSellerId() != null && sellerIds.contains(book.getSellerId());
     }
 
     private static boolean canSeeHidden(Book book, LoginUser viewer) {

@@ -17,18 +17,29 @@ public class AccountDetails implements UserDetails, CredentialsContainer {
 
     private final LoginUser loginUser;
     private String passwordHash;
+    private final String disabledReason; // 登入當下帳號的停用原因，沒停用是 null（US08）
 
     public AccountDetails(LoginUser loginUser, String passwordHash) {
+        this(loginUser, passwordHash, null);
+    }
+
+    private AccountDetails(LoginUser loginUser, String passwordHash, String disabledReason) {
         this.loginUser = loginUser;
         this.passwordHash = passwordHash;
+        this.disabledReason = disabledReason;
     }
 
     public static AccountDetails from(User user) {
-        return new AccountDetails(LoginUser.from(user), user.getPasswordHash());
+        return new AccountDetails(LoginUser.from(user), user.getPasswordHash(),
+                user.isDisabled() ? user.getDisabledReason() : null);
     }
 
     public LoginUser getLoginUser() {
         return loginUser;
+    }
+
+    public String getDisabledReason() {
+        return disabledReason;
     }
 
     @Override
