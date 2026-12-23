@@ -4,6 +4,10 @@
 
 本專案以課程提供的 BookReview 範例（Spring Boot + MongoDB）為基礎架構改寫。
 
+## 期末報告
+
+**[開啟期末報告投影片](https://claude.ai/artifact/B2Sn3dPt2m6NrBh8EJ3i74)**（用電腦瀏覽器開啟，按 → 換頁）
+
 ## 線上系統
 
 **https://ntou-secondhandbook.onrender.com**
