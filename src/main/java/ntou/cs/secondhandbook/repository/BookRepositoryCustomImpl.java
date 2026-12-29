@@ -1,6 +1,7 @@
 package ntou.cs.secondhandbook.repository;
 
 import ntou.cs.secondhandbook.model.Book;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -16,7 +17,7 @@ class BookRepositoryCustomImpl implements BookRepositoryCustom {
     }
 
     @Override
-    public long updateContentIf(Book book, String expected) {
+    public Book updateContentIf(Book book, String expected) {
         Query query = Query.query(Criteria.where("id").is(book.getId()).and("status").is(expected));
         // 只寫賣家能改的欄位和審核結果；賣家、刊登時間不動
         Update update = new Update()
@@ -32,7 +33,8 @@ class BookRepositoryCustomImpl implements BookRepositoryCustom {
                 .set("imageUrl", book.getImageUrl())
                 .set("status", book.getStatus())
                 .set("rejectReason", book.getRejectReason())
-                .set("reviewedAt", book.getReviewedAt());
-        return mongo.updateFirst(query, update, Book.class).getMatchedCount();
+                .set("reviewedAt", book.getReviewedAt())
+                .inc("version", 1); // 舊書沒有這個欄位，加完就是 1
+        return mongo.findAndModify(query, update, FindAndModifyOptions.options().returnNew(true), Book.class);
     }
 }

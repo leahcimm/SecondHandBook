@@ -333,6 +333,10 @@ html:not(.has-scene) .auth { background: linear-gradient(var(--scene-top), var(-
 .stars:hover label:hover, .stars:hover label:has(~ label:hover) { color: #ffd9a0; }
 .stars input:focus-visible + label { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
 
+/* ===== 購物車的書籍變更提示（T32） ===== */
+.cart-item { overflow-wrap: anywhere; } /* 補充說明可能是一長串沒有空白的文字 */
+.item-change ul { margin: .25rem 0 0; padding-left: 1.25rem; }
+
 /* ===== 頁尾 ===== */
 .site-footer { flex: none; margin-top: 3rem; padding: 2rem; text-align: center; color: var(--muted); font-size: var(--text-sm); }
 .site-footer strong { font-family: var(--serif); color: var(--ink); }

@@ -24,7 +24,7 @@ public class OrderController {
     @Autowired
     private CurrentUser currentUser;
 
-    // US04：POST /api/orders，JSON {"bookIds": [...], "deliveryMethod": "面交" 或 "寄送"}
+    // US04：POST /api/orders，JSON {"bookIds": [...], "bookVersions": {書籍編號: 版本}, "deliveryMethod": "面交" 或 "寄送"}
     @PostMapping
     public ResponseEntity<Order> createOrder(@RequestBody OrderForm form) {
         Order order = orderService.createOrder(currentUser.get(), form);

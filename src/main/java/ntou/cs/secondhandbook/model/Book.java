@@ -39,6 +39,9 @@ public class Book {
     private String rejectReason; // 退回原因（US07），只有「已退回」的書有
     private LocalDateTime reviewedAt; // 管理員核准或退回的時間
     private LocalDateTime createdAt;
+    // 內容的版本（T32）：賣家每修改一次加 1，審核、保留、下架等狀態改變不加。買家下單時用來確認看到的是最新內容。
+    // 只由 BookRepositoryCustomImpl 的 $inc 增加；T32 以前的書在資料庫沒有這個欄位，讀出來是 0
+    private int version;
 
     // Getters and setters for all fields
 
@@ -184,5 +187,13 @@ public class Book {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public int getVersion() {
+        return version;
+    }
+
+    public void setVersion(int version) {
+        this.version = version;
     }
 }

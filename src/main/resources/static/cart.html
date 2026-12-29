@@ -23,8 +23,48 @@
 <script>
     // 每位賣家選的交付方式，重畫畫面時保留
     const deliveryChoice = {};
-    // 目前不能購買的書（已下架、修改後重新審核、被保留或售出）
-    const unavailable = new Set();
+    // 目前不能購買的書：書籍編號 → 顯示給買家的原因
+    let unavailable = new Map();
+    // 後端目前的書籍資料：書籍編號 → toCartItem()。購物車裡存的是買家確認過的版本，兩邊版本不同就列出變更（T32）
+    let latest = new Map();
+
+    const HIDDEN_REASON = '目前不能購買，賣家可能正在修改或已下架';
+    const UNAVAILABLE_REASON = { '保留中': '已被保留，目前不能購買', '已售出': '已售出，不能購買' };
+
+    // 會列出來的欄位。沒列到的（科目、照片）改了，只提示去詳細頁看
+    const CHANGE_FIELDS = [
+        ['title', '書名'], ['author', '作者'], ['edition', '版次'], ['conditionGrade', '書況'], ['condition', '補充說明'],
+        ['price', '售價', price => `${price} 元`],
+        ['shippable', '寄送', shippable => shippable ? '可以寄送' : '只能面交'],
+        ['shippingFee', '運費', fee => fee === 0 ? '免運費' : `${fee} 元`]
+    ];
+
+    // 回傳「欄位：舊 → 新」的文字。舊項目沒存的欄位不比較；改成只能面交時不用再列運費
+    function describeChanges(before, after) {
+        const isEmpty = value => value === null || value === undefined || value === '';
+        const show = (value, format) => isEmpty(value) ? '沒有填寫' : format(value);
+        return CHANGE_FIELDS
+            .filter(([key]) => key in before && !(key === 'shippingFee' && !after.shippable))
+            .filter(([key]) => isEmpty(before[key]) ? !isEmpty(after[key]) : before[key] !== after[key])
+            .map(([key, label, format = String]) => `${label}：${show(before[key], format)} → ${show(after[key], format)}`);
+    }
+
+    // 賣家改過、買家還沒確認。目前不能購買的書先不問，等可以買時再列出
+    function hasUnconfirmedChange(item) {
+        return latest.has(item.id) && !unavailable.has(item.id) && latest.get(item.id).version !== item.version;
+    }
+
+    function changeHtml(item) {
+        if (!hasUnconfirmedChange(item)) return '';
+        const changes = describeChanges(item, latest.get(item.id));
+        return `
+            <div class="alert alert-warning mt-2 mb-0 item-change">
+                ${changes.length > 0
+                    ? `<div>賣家修改了這本書：</div><ul>${changes.map(text => `<li>${escapeHtml(text)}</li>`).join('')}</ul>`
+                    : `<div>賣家更新過這本書，請到<a href="${bookDetailUrl(item.id)}">詳細頁</a>查看</div>`}
+                <button class="btn btn-outline-secondary btn-sm mt-2 confirm-change" data-id="${escapeHtml(item.id)}">我知道了</button>
+            </div>`;
+    }
 
     // 依賣家的使用者編號分組（姓名可能重複），保留加入購物車的順序
     function groupBySeller(cart) {
@@ -63,6 +103,7 @@
             let delivery = deliveryChoice[sellerId] || '面交';
             if (delivery === '寄送' && !allShippable) delivery = '面交';
             const money = calcTotal(items, delivery);
+            const mustConfirm = items.some(hasUnconfirmedChange);
 
             const card = document.createElement('div');
             card.className = 'card mb-4 seller-group';
@@ -71,17 +112,20 @@
                 <div class="card-header"><i class="fas fa-store"></i> 賣家：<strong>${escapeHtml(items[0].sellerName)}</strong></div>
                 <ul class="list-group list-group-flush">
                     ${items.map(item => `
-                        <li class="list-group-item d-flex justify-content-between align-items-center">
-                            <div>
-                                <a class="text-decoration-none" href="${bookDetailUrl(item.id)}">《${escapeHtml(item.title)}》</a><span class="text-muted small">${escapeHtml(authorEditionText(item))}</span>
-                                ${unavailable.has(item.id) ? '<div class="small text-danger item-unavailable">這本書目前不能購買，請先移除</div>' : ''}
-                                <div class="small text-muted">${escapeHtml(deliveryText(item))}</div>
+                        <li class="list-group-item cart-item">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <a class="text-decoration-none" href="${bookDetailUrl(item.id)}">《${escapeHtml(item.title)}》</a><span class="text-muted small">${escapeHtml(authorEditionText(item))}</span>
+                                    ${unavailable.has(item.id) ? `<div class="small text-danger item-unavailable">${escapeHtml(unavailable.get(item.id))}</div>` : ''}
+                                    <div class="small text-muted">${escapeHtml(deliveryText(item))}</div>
+                                </div>
+                                <div class="text-nowrap">
+                                    NT$ ${item.price}
+                                    <button class="btn btn-link btn-sm text-danger remove-item" data-id="${escapeHtml(item.id)}" title="從購物車移除">
+                                        <i class="fas fa-trash"></i></button>
+                                </div>
                             </div>
-                            <div class="text-nowrap">
-                                NT$ ${item.price}
-                                <button class="btn btn-link btn-sm text-danger remove-item" data-id="${escapeHtml(item.id)}" title="從購物車移除">
-                                    <i class="fas fa-trash"></i></button>
-                            </div>
+                            ${changeHtml(item)}
                         </li>`).join('')}
                 </ul>
                 <div class="card-body">
@@ -102,8 +146,9 @@
                             書價 ${money.bookTotal} 元${delivery === '寄送' ? ` ＋ 運費 ${money.shippingFee} 元` : ''}
                             ＝ <span class="total">總金額 NT$ <span class="total-amount">${money.total}</span></span>
                         </div>
-                        <button class="btn btn-primary submit-order"><i class="fas fa-paper-plane"></i> 向這位賣家送出訂單</button>
+                        <button class="btn btn-primary submit-order" ${mustConfirm ? 'disabled' : ''}><i class="fas fa-paper-plane"></i> 向這位賣家送出訂單</button>
                     </div>
+                    ${mustConfirm ? '<div class="small mt-2 must-confirm">賣家改過書籍資料，請先在上面按「我知道了」，才能送出訂單。</div>' : ''}
                     <div class="group-message mt-2"></div>
                 </div>`;
             container.appendChild(card);
@@ -115,13 +160,16 @@
         const items = getCart().filter(item => item.sellerId === sellerId);
         const sellerName = items[0].sellerName;
         const delivery = card.querySelector('.delivery:checked').value;
-        const messageBox = card.querySelector('.group-message');
         button.disabled = true;
         button.textContent = '送出中...';
         try {
             const order = await api('/api/orders', {
                 method: 'POST',
-                body: JSON.stringify({ bookIds: items.map(item => item.id), deliveryMethod: delivery })
+                body: JSON.stringify({
+                    bookIds: items.map(item => item.id),
+                    bookVersions: Object.fromEntries(items.map(item => [item.id, item.version])),
+                    deliveryMethod: delivery
+                })
             });
             // 成功：只移除這位賣家的書，其他賣家的書留在購物車
             saveCart(getCart().filter(item => item.sellerId !== sellerId));
@@ -130,10 +178,14 @@
             showAlert('message', 'success',
                 `已向 ${sellerName} 送出訂單，共 ${order.items.length} 本，總金額 ${order.totalAmount} 元，狀態：${order.status}。可到「我的訂單」查看。`);
         } catch (error) {
-            // 失敗：書留在購物車，讓買家可以重試
-            messageBox.innerHTML = `<div class="alert alert-danger mb-0 order-error">送出失敗：${escapeHtml(error.message)}。書籍仍保留在購物車，可修正後重試。</div>`;
-            button.disabled = false;
-            button.innerHTML = '<i class="fas fa-paper-plane"></i> 向這位賣家送出訂單';
+            // 失敗：書留在購物車，讓買家可以重試。賣家可能剛改過書，所以重新拿一次資料、列出變更
+            await refreshCart();
+            const newCard = [...document.querySelectorAll('.seller-group')].find(c => c.dataset.sellerId === sellerId);
+            if (newCard) {
+                const messageBox = newCard.querySelector('.group-message');
+                messageBox.innerHTML = `<div class="alert alert-danger mb-0 order-error">送出失敗：${escapeHtml(error.message)}。書籍仍保留在購物車，可修正後重試。</div>`;
+                messageBox.scrollIntoView({ block: 'nearest' }); // 手機上不要被底部導覽列擋住
+            }
         }
     }
 
@@ -141,6 +193,13 @@
         const removeButton = e.target.closest('.remove-item');
         if (removeButton) {
             saveCart(getCart().filter(item => item.id !== removeButton.dataset.id));
+            renderCart();
+            return;
+        }
+        // 存進購物車的是畫面上列出的那一版。賣家如果剛好又改了，送出時後端會擋下
+        const confirmButton = e.target.closest('.confirm-change');
+        if (confirmButton) {
+            saveCart(getCart().map(item => item.id === confirmButton.dataset.id ? latest.get(item.id) : item));
             renderCart();
             return;
         }
@@ -158,30 +217,40 @@
         }
     });
 
-    // 購物車存的是加入當下的資料，賣家之後可能改價格或下架（T13），所以打開頁面時向後端更新一次
+    // 向後端拿目前的書籍資料，和購物車裡買家確認過的版本比較（T13、T32）。打開頁面和送出失敗時都會做
     async function refreshCart() {
-        const latest = new Map();
+        const books = new Map(), reasons = new Map();
         await Promise.all(getCart().map(async item => {
             try {
                 const response = await fetch('/api/books/' + encodeURIComponent(item.id));
                 if (response.ok) {
                     const book = await response.json();
-                    latest.set(item.id, toCartItem(book));
-                    if (!ORDERABLE_BOOK_STATUSES.includes(book.status)) unavailable.add(item.id);
+                    books.set(item.id, toCartItem(book));
+                    if (!ORDERABLE_BOOK_STATUSES.includes(book.status)) {
+                        reasons.set(item.id, UNAVAILABLE_REASON[book.status] || HIDDEN_REASON);
+                    }
                 } else if (response.status === 404) {
-                    unavailable.add(item.id);
+                    reasons.set(item.id, HIDDEN_REASON);
                 }
             } catch (e) {
                 // 連不上時先顯示原本的資料，送出訂單時後端還會再檢查
             }
         }));
+        latest = books;
+        unavailable = reasons;
+
         const before = getCart();
-        const priceChanged = before.filter(item => latest.has(item.id) && latest.get(item.id).price !== item.price);
-        saveCart(before.map(item => latest.get(item.id) || item));
+        // 沒有版本的舊項目不知道買家看過哪一版，直接換成目前的資料，提示一次
+        const old = before.filter(item => latest.has(item.id) && typeof item.version !== 'number');
+        // 版本不同的先保留買家確認過的資料，所以重新整理後提示還在
+        saveCart(before.map(item => latest.has(item.id) && !(typeof item.version === 'number' && item.version !== latest.get(item.id).version)
+            ? latest.get(item.id) : item));
         renderCart();
-        if (priceChanged.length > 0) {
-            showAlert('message', 'warning', '賣家改過價格，已更新：' + priceChanged.map(item =>
-                `《${item.title}》${item.price} 元 → ${latest.get(item.id).price} 元`).join('、'));
+        if (old.length > 0) {
+            showAlert('message', 'warning', '請重新確認書籍資料，已更新成賣家目前的內容：' + old.map(item => {
+                const changes = describeChanges(item, latest.get(item.id));
+                return `《${item.title}》` + (changes.length > 0 ? `（${changes.join('，')}）` : '');
+            }).join('、'));
         }
     }
 
