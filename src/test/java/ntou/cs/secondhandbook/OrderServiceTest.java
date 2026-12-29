@@ -18,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.BeanUtils;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -151,9 +152,15 @@ class OrderServiceTest {
         return b;
     }
 
-    private static OrderForm form(String delivery, String... bookIds) {
+    // 版本照假資料庫目前的內容送，等於買家看過最新資料；找不到的書送 0
+    private OrderForm form(String delivery, String... bookIds) {
         OrderForm f = new OrderForm();
         f.setBookIds(List.of(bookIds));
+        Map<String, Integer> versions = new HashMap<>();
+        for (String id : bookIds) {
+            versions.put(id, bookDb.containsKey(id) ? bookDb.get(id).getVersion() : 0);
+        }
+        f.setBookVersions(versions);
         f.setDeliveryMethod(delivery);
         return f;
     }
@@ -166,6 +173,26 @@ class OrderServiceTest {
     private String pendingOrder() {
         book("a1", SELLER_A, 200, 60);
         return orderService.createOrder(BUYER, form(Order.DELIVERY_FACE_TO_FACE, "a1")).getId();
+    }
+
+    // ===== T32 書的版本 =====
+
+    @Test
+    void 版本相同才成立_舊版本_沒有送_少送一本都擋下且不存訂單() {
+        book("a1", SELLER_A, 200, 60).setVersion(3);
+        book("a2", SELLER_A, 100, 60);
+        List<Map<String, Integer>> wrong = new ArrayList<>(List.of(
+                Map.of("a1", 2, "a2", 0), Map.of("a1", 4, "a2", 0), Map.of("a2", 0), Map.of()));
+        wrong.add(null);
+        for (Map<String, Integer> versions : wrong) {
+            OrderForm form = form(Order.DELIVERY_FACE_TO_FACE, "a1", "a2");
+            form.setBookVersions(versions);
+            InvalidOrderException e = assertThrows(InvalidOrderException.class, () -> orderService.createOrder(BUYER, form));
+            assertEquals("《書a1》的資料已經更新，請重新打開購物車，確認後再送出", e.getMessage());
+        }
+        verify(orderRepository, never()).save(any());
+
+        assertEquals(300, orderService.createOrder(BUYER, form(Order.DELIVERY_FACE_TO_FACE, "a1", "a2")).getTotalAmount());
     }
 
     private String acceptedOrder() {

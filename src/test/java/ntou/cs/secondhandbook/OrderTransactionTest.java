@@ -18,12 +18,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -88,6 +90,7 @@ class OrderTransactionTest {
     private String order(LoginUser buyer, String... bookIds) {
         OrderForm form = new OrderForm();
         form.setBookIds(List.of(bookIds));
+        form.setBookVersions(Arrays.stream(bookIds).collect(Collectors.toMap(id -> id, id -> 0)));
         form.setDeliveryMethod(Order.DELIVERY_FACE_TO_FACE);
         return orderService.createOrder(buyer, form).getId();
     }

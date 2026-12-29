@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
@@ -107,6 +108,7 @@ public class OrderService {
                 shippingFee = Math.max(shippingFee, book.getShippingFee());
             }
         }
+        requireConfirmedVersions(books, form.getBookVersions());
         int bookTotal = books.stream().mapToInt(Book::getPrice).sum();
 
         Order order = new Order();
@@ -133,6 +135,16 @@ public class OrderService {
             throw e;
         }
         return saved;
+    }
+
+    // T32：買家確認過的版本要和目前的一樣，才不會用沒看過的書況或價格成立訂單。沒送版本也擋下
+    private static void requireConfirmedVersions(List<Book> books, Map<String, Integer> versions) {
+        for (Book book : books) {
+            Integer confirmed = versions == null ? null : versions.get(book.getId());
+            if (confirmed == null || confirmed != book.getVersion()) {
+                throw new InvalidOrderException("《" + book.getTitle() + "》的資料已經更新，請重新打開購物車，確認後再送出");
+            }
+        }
     }
 
     // US08：買家或賣家被停用就不能下單

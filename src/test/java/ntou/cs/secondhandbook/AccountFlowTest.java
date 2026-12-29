@@ -160,7 +160,7 @@ class AccountFlowTest {
     }
 
     private Map<String, Object> orderBody(Book b) {
-        return Map.of("bookIds", List.of(b.getId()), "deliveryMethod", "面交");
+        return Map.of("bookIds", List.of(b.getId()), "bookVersions", Map.of(b.getId(), b.getVersion()), "deliveryMethod", "面交");
     }
 
     // ===== 登入 =====
@@ -343,6 +343,7 @@ class AccountFlowTest {
         Book b = book(seller, Book.STATUS_ON_SALE);
         OrderForm form = new OrderForm();
         form.setBookIds(List.of(b.getId()));
+        form.setBookVersions(Map.of(b.getId(), b.getVersion()));
         form.setDeliveryMethod(Order.DELIVERY_FACE_TO_FACE);
         CyclicBarrier start = new CyclicBarrier(2);
         ExecutorService pool = Executors.newFixedThreadPool(2);

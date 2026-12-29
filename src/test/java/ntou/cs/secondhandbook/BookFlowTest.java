@@ -5,6 +5,7 @@ import ntou.cs.secondhandbook.model.LoginUser;
 import ntou.cs.secondhandbook.model.Order;
 import ntou.cs.secondhandbook.model.OrderForm;
 import ntou.cs.secondhandbook.service.AccountDetails;
+import ntou.cs.secondhandbook.service.BookService;
 import ntou.cs.secondhandbook.service.OrderService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,12 +26,14 @@ import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequ
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -70,6 +73,9 @@ class BookFlowTest {
     @Autowired
     private OrderService orderService;
 
+    @Autowired
+    private BookService bookService;
+
     @BeforeEach
     void clean() {
         mongo.remove(new org.springframework.data.mongodb.core.query.Query(), Order.class);
@@ -104,6 +110,7 @@ class BookFlowTest {
     private Order order(String... bookIds) {
         OrderForm form = new OrderForm();
         form.setBookIds(List.of(bookIds));
+        form.setBookVersions(Arrays.stream(bookIds).collect(Collectors.toMap(id -> id, id -> book(id).getVersion())));
         form.setDeliveryMethod(Order.DELIVERY_FACE_TO_FACE);
         return orderService.createOrder(BUYER, form);
     }
@@ -271,6 +278,147 @@ class BookFlowTest {
         edit(SELLER, book.getId(), "180").andExpect(status().isOk());
         assertEquals("已拒絕", savedOrder(orderId).getStatus());
         assertTrue(savedOrder(orderId).getRejectReason().contains("《資料結構》"));
+    }
+
+    // ===== T32 版本編號：賣家改過內容，買家拿舊版本下單要擋下 =====
+
+    // 直接讀資料庫裡的欄位，才分得出「沒有這個欄位」和「0」
+    private Object rawVersion(String id) {
+        return mongo.getCollection("books").find(new org.bson.Document("_id", new org.bson.types.ObjectId(id)))
+                .first().get("version");
+    }
+
+    // T32 以前刊登的書沒有版本欄位
+    private Book storedBeforeT32() {
+        Book book = stored("上架中");
+        mongo.getCollection("books").updateOne(new org.bson.Document("_id", new org.bson.types.ObjectId(book.getId())),
+                new org.bson.Document("$unset", new org.bson.Document("version", "")));
+        assertNull(rawVersion(book.getId()));
+        return book;
+    }
+
+    // versions 是 JSON 物件裡的內容，例如 "\"id\":0"；null 代表整個欄位不送
+    private ResultActions buy(String bookIds, String versions) throws Exception {
+        String json = "{\"bookIds\":[" + bookIds + "],\"deliveryMethod\":\"面交\""
+                + (versions == null ? "" : ",\"bookVersions\":{" + versions + "}") + "}";
+        return mockMvc.perform(post("/api/orders").with(user(new AccountDetails(BUYER, null)))
+                .contentType("application/json").content(json));
+    }
+
+    private ResultActions buy(Book book, int version) throws Exception {
+        return buy(quoted(book), quoted(book) + ":" + version);
+    }
+
+    private static String quoted(Book book) {
+        return "\"" + book.getId() + "\"";
+    }
+
+    private void approve(String id) {
+        assertEquals("待審核", book(id).getStatus());
+        bookService.approve(id);
+    }
+
+    private void assertRejectedAsChanged(ResultActions result) throws Exception {
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("《資料結構》的資料已經更新")));
+        assertEquals(0, mongo.findAll(Order.class).size());
+    }
+
+    @Test
+    void 賣家每修改一次_版本加1_和內容一起寫入_查詢和修改的回應都看得到() throws Exception {
+        Book book = stored("上架中");
+        edit(SELLER, book.getId(), "180").andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+        edit(SELLER, book.getId(), "170").andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
+        assertEquals(2, rawVersion(book.getId()));
+        assertEquals(170, book(book.getId()).getPrice());
+
+        approve(book.getId());
+        mockMvc.perform(get("/api/books/" + book.getId())).andExpect(jsonPath("$.version").value(2));
+        mockMvc.perform(get("/api/books")).andExpect(jsonPath("$[0].version").value(2));
+    }
+
+    @Test
+    void 修改失敗_版本不變() throws Exception {
+        Book book = stored("上架中");
+        edit(SELLER, book.getId(), "180").andExpect(jsonPath("$.version").value(1));
+        edit(SELLER, book.getId(), "-5").andExpect(status().isBadRequest());
+        edit(BUYER, book.getId(), "1").andExpect(status().isForbidden());
+        assertEquals(1, rawVersion(book.getId()));
+    }
+
+    @Test
+    void 審核_退回_下架_接受_取消_確認收到_都不會改版本() throws Exception {
+        Book book = stored("上架中");
+        String id = book.getId();
+        edit(SELLER, id, "180").andExpect(jsonPath("$.version").value(1));
+        bookService.reject(id, "照片不清楚");
+        assertEquals(1, rawVersion(id));
+        edit(SELLER, id, "180").andExpect(jsonPath("$.version").value(2));
+        approve(id);
+        delist(SELLER, id).andExpect(status().isOk());
+        assertEquals(2, rawVersion(id));
+        edit(SELLER, id, "180").andExpect(jsonPath("$.version").value(3));
+        approve(id);
+
+        String cancelled = order(id).getId();
+        orderService.accept(SELLER, cancelled);
+        orderService.cancel(BUYER, cancelled);
+        String completed = order(id).getId();
+        orderService.accept(SELLER, completed);
+        orderService.confirmReceived(BUYER, completed);
+        assertEquals("已售出", book(id).getStatus());
+        assertEquals(3, rawVersion(id));
+    }
+
+    @Test
+    void 沒有版本欄位的舊書_當成0可以下單_修改後變成1() throws Exception {
+        Book book = storedBeforeT32();
+        mockMvc.perform(get("/api/books/" + book.getId())).andExpect(jsonPath("$.version").value(0));
+        buy(book, 0).andExpect(status().isCreated());
+
+        edit(SELLER, book.getId(), "180").andExpect(status().isOk());
+        assertEquals(1, rawVersion(book.getId()));
+        approve(book.getId());
+        buy(book, 1).andExpect(status().isCreated());
+    }
+
+    @Test
+    void 買家看到舊價格_賣家改價並通過審核_下單回400且沒有訂單_用新版本才成立() throws Exception {
+        Book book = stored("上架中");
+        edit(SELLER, book.getId(), "300").andExpect(status().isOk());
+        approve(book.getId());
+
+        assertRejectedAsChanged(buy(book, 0));
+        buy(book, 1).andExpect(status().isCreated()).andExpect(jsonPath("$.totalAmount").value(300));
+    }
+
+    @Test
+    void 沒有送版本_或只送了別本書的版本_回400且沒有訂單() throws Exception {
+        Book book = stored("上架中");
+        assertRejectedAsChanged(buy(quoted(book), null));
+        assertRejectedAsChanged(buy(quoted(book), ""));
+        assertRejectedAsChanged(buy(quoted(book), quoted(book) + ":null"));
+        assertRejectedAsChanged(buy(quoted(book), "\"other\":0"));
+    }
+
+    @Test
+    void 兩本書其中一本改過_整筆訂單不成立_訊息指出是哪一本() throws Exception {
+        Book same = stored(SELLER, "離散數學", "Rosen", null, 100, "上架中");
+        Book changed = stored("上架中");
+        edit(SELLER, changed.getId(), "300").andExpect(status().isOk());
+        approve(changed.getId());
+        String ids = quoted(same) + "," + quoted(changed);
+
+        assertRejectedAsChanged(buy(ids, quoted(same) + ":0," + quoted(changed) + ":0"));
+        buy(ids, quoted(same) + ":0," + quoted(changed) + ":1").andExpect(status().isCreated());
+    }
+
+    @Test
+    void 改過但還在審核的書_仍然顯示原本的審核訊息() throws Exception {
+        Book book = stored("上架中");
+        edit(SELLER, book.getId(), "300").andExpect(status().isOk());
+        buy(book, 0).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("還沒通過審核")));
     }
 
     // ===== 競爭：接受訂單的同時下架或修改 =====

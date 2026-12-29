@@ -308,7 +308,8 @@ async function api(path, options = {}) {
 }
 
 // ===== 購物車（存在瀏覽器，PLAN 技術決定） =====
-// 每一項是加入當下書的資料：{ id, title, author, edition, price, sellerId, sellerName, shippable, shippingFee }
+// 每一項是買家確認過的書籍資料，欄位見 toCartItem()。賣家之後改了內容，要買家在購物車頁按「我知道了」才更新（T32）。
+// version 是書的內容版本，送出訂單時一起送給後端檢查。T32 以前存的舊項目沒有 version，購物車頁打開時會補上。
 // 賣家用 sellerId 分辨（T12），姓名可能重複。T04 存的舊項目沒有 sellerId，讀出來時直接略過。
 function getCart() {
     const cart = storageGet('cart', []);
@@ -348,7 +349,8 @@ function cartButton(book) {
 
 function toCartItem(book) {
     return {
-        id: book.id, title: book.title, author: book.author, edition: book.edition, price: book.price,
+        id: book.id, version: book.version, title: book.title, author: book.author, edition: book.edition,
+        conditionGrade: book.conditionGrade, condition: book.condition, price: book.price,
         sellerId: book.sellerId, sellerName: book.sellerName, shippable: book.shippable, shippingFee: book.shippingFee
     };
 }

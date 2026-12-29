@@ -323,19 +323,20 @@ public class BookService {
         book.setReviewedAt(null);
 
         try {
-            if (repository.updateContentIf(book, before) == 0) {
+            Book updated = repository.updateContentIf(book, before);
+            if (updated == null) {
                 throw new InvalidBookException(BOOK_CHANGED_MESSAGE);
             }
             if (Book.STATUS_ON_SALE.equals(before)) {
                 orderService.rejectWaitingOrdersForBook(id, EDIT_REJECT_REASON_PREFIX);
             }
+            return updated;
         } catch (InvalidBookException e) {
             if (newImage != null) {
                 fileStorageService.deleteFile(newImage); // 書沒改成，剛存的照片用不到
             }
             throw e;
         }
-        return book;
     }
 
     private Book findOwnBook(String id, LoginUser user, String forbiddenMessage) {

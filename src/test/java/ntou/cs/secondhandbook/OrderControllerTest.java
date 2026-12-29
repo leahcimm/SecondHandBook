@@ -24,6 +24,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -70,13 +71,13 @@ class OrderControllerTest {
 
         mockMvc.perform(post("/api/orders").with(loggedIn(BUYER))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"bookIds\":[\"a1\"],\"deliveryMethod\":\"寄送\"}"))
+                        .content("{\"bookIds\":[\"a1\"],\"bookVersions\":{\"a1\":2},\"deliveryMethod\":\"寄送\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("待賣家回覆"))
                 .andExpect(jsonPath("$.totalAmount").value(260));
 
         verify(orderService).createOrder(eq(BUYER), argThat(f ->
-                f.getBookIds().equals(List.of("a1")) && "寄送".equals(f.getDeliveryMethod())));
+                f.getBookIds().equals(List.of("a1")) && f.getBookVersions().equals(Map.of("a1", 2)) && "寄送".equals(f.getDeliveryMethod())));
     }
 
     @Test
