@@ -337,76 +337,90 @@ html:not(.has-scene) .auth { background: linear-gradient(var(--scene-top), var(-
 .site-footer { flex: none; margin-top: 3rem; padding: 2rem; text-align: center; color: var(--muted); font-size: var(--text-sm); }
 .site-footer strong { font-family: var(--serif); color: var(--ink); }
 
-/* ===== 窄螢幕（T31）：規則都放在 max-width 裡，1280px 以上的外觀不受影響 ===== */
-.nav-menu-button { display: none; }
+/* ===== 窄螢幕和觸控裝置（T31） =====
+   規則都放在 @media 裡，1280px 以上用滑鼠時的外觀不受影響。
+   一排幾本書：992px 以上 4 本，768～991px 3 本，767px 以下 2 本。 */
 
-/* 書籍列表：992px 以上一排 4 本，768～991px 3 本，767px 以下 2 本 */
+/* 底部導覽列：5 個主要連結在下面，帳號（管理後台、姓名、登出）在右上角，圖示下面都有文字。
+   觸控裝置不能用滑鼠指過去看文字，所以不管多寬都用這個版本 */
+@media (max-width: 991.98px), (hover: none) {
+    :root { --bar-bottom: calc(.75rem + env(safe-area-inset-bottom, 0px)); }
+    html { scroll-padding-bottom: 6rem; }
+    body { padding: 0 env(safe-area-inset-right, 0px) calc(5.5rem + env(safe-area-inset-bottom, 0px)) env(safe-area-inset-left, 0px); }
+    .site-nav { padding: calc(.75rem + env(safe-area-inset-top, 0px)) calc(.75rem + env(safe-area-inset-right, 0px)) 0 calc(.75rem + env(safe-area-inset-left, 0px)); }
+    /* 不能有 backdrop-filter，否則裡面的 .user-area 不能固定在畫面右上角 */
+    .nav-links {
+        position: fixed; inset: auto .75rem var(--bar-bottom); max-width: 560px; height: 62px; margin: 0 auto; padding: 4px;
+        border-radius: 20px; background: var(--raised); backdrop-filter: none;
+    }
+    .user-area {
+        position: fixed; top: calc(.75rem + env(safe-area-inset-top, 0px)); right: calc(.75rem + env(safe-area-inset-right, 0px));
+        height: 56px; margin: 0; padding: 0 6px; border: 0; border-radius: 20px; background: var(--raised);
+    }
+    .user-area:empty { display: none; }
+    .nav-icon {
+        position: relative; flex-direction: column; justify-content: center; gap: 3px; height: 48px; min-width: 52px; padding: 0 6px;
+        border-radius: 16px; font-size: .75rem; line-height: 1.3;
+    }
+    .nav-links > .nav-icon { flex: 1 1 0; min-width: 0; height: 100%; }
+    .nav-icon:hover i, .nav-icon:focus-visible i { transform: none; }
+    .nav-label { grid-template-columns: 1fr; }
+    .nav-label > span { max-width: 6em; opacity: 1; }
+    .nav-label > span::before { content: none; }
+    .nav-icon .badge { position: absolute; top: 2px; left: calc(50% + 6px); margin: 0; }
+
+    /* 「往下滑」的指引要在底部導覽列上面，首頁的按鈕再往上讓位 */
+    .intro { height: 100svh; padding-bottom: 15rem; }
+    .scroll-guide { bottom: 6.5rem; white-space: nowrap; }
+    .scene-canvas { height: 100dvh; }
+
+    /* 手指比滑鼠粗，小按鈕加高到 44px 左右 */
+    .btn-sm { padding: .7rem .95rem; }
+    .btn.add-to-cart { height: 44px; }
+    .input-group-sm > .form-control, .input-group-sm > .btn { min-height: 44px; }
+    .input-group-sm > .form-control { font-size: 1rem; } /* 小於 16px 時 iPhone 會自動放大畫面 */
+}
+
 @media (max-width: 991.98px) {
     .page { padding-top: 6rem; }
     .book-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .search-bar { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
     .search-bar .form-control { grid-column: 1 / -1; }
     .search-bar .form-select:first-of-type { border-left: 0; }
-
-    .site-nav { padding: .75rem; }
-    .nav-icon:hover i, .nav-icon:focus-visible i { transform: none; }
-    .nav-label, .nav-icon:hover .nav-label { grid-template-columns: 1fr; }
-    .nav-label > span { opacity: 1; }
-
-    /* 示範 A：底部導覽列。5 個主要連結在下面，帳號（管理後台、姓名、登出）在右上角，圖示下面都有文字。
-       .nav-links 不能有 backdrop-filter，否則裡面的 .user-area 不能固定在畫面右上角 */
-    [data-nav=bottom] { scroll-padding-bottom: 6rem; }
-    [data-nav=bottom] body { padding-bottom: 5rem; }
-    [data-nav=bottom] .nav-links {
-        position: fixed; inset: auto .75rem calc(.75rem + env(safe-area-inset-bottom, 0px)); max-width: 560px; height: 62px; margin: 0 auto; padding: 4px;
-        border-radius: 20px; background: var(--raised); backdrop-filter: none;
-    }
-    [data-nav=bottom] .user-area {
-        position: fixed; top: .75rem; right: .75rem; height: 56px; margin: 0; padding: 0 6px; border: 0; border-radius: 20px; background: var(--raised);
-    }
-    [data-nav=bottom] .user-area:empty { display: none; }
-    [data-nav=bottom] .nav-icon {
-        position: relative; flex-direction: column; justify-content: center; gap: 3px; height: 100%; min-width: 52px; padding: 0 6px;
-        border-radius: 16px; font-size: .75rem; line-height: 1.3;
-    }
-    [data-nav=bottom] .nav-links > .nav-icon { flex: 1 1 0; min-width: 0; }
-    [data-nav=bottom] .user-area .nav-icon { height: 48px; }
-    [data-nav=bottom] .nav-label > span { max-width: 6em; white-space: nowrap; }
-    [data-nav=bottom] .nav-label > span::before { content: none; }
-    [data-nav=bottom] .nav-icon .badge { position: absolute; top: 2px; left: calc(50% + 6px); margin: 0; }
-
-    /* 示範 B：收合選單。右上角一個「選單」按鈕，按了才列出全部連結 */
-    [data-nav=menu] .nav-menu-button {
-        position: relative; display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 20px; border: 0; border-radius: 28px;
-        background: var(--raised); color: var(--ink); box-shadow: 0 10px 30px -12px rgb(0 0 0 / .35); pointer-events: auto;
-    }
-    [data-nav=menu] .container:has(.badge.count:not(:empty)) .nav-menu-button::after {
-        content: ''; position: absolute; top: 8px; right: 12px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent);
-    }
-    [data-nav=menu] .nav-links {
-        position: fixed; inset: 76px .75rem auto auto; width: min(280px, 100vw - 1.5rem); height: auto; max-height: calc(100dvh - 88px); margin: 0; padding: 8px;
-        overflow-y: auto; border: 1px solid var(--line); border-radius: 20px; background: var(--raised); color: var(--ink);
-    }
-    [data-nav=menu] .nav-links:not(:popover-open) { display: none; }
-    [data-nav=menu] .nav-links, [data-nav=menu] .user-area { flex-direction: column; align-items: stretch; }
-    [data-nav=menu] .nav-links::backdrop { background: rgb(0 0 0 / .45); }
-    [data-nav=menu] .user-area { margin: 6px 0 0; padding: 6px 0 0; border-left: 0; border-top: 1px solid var(--line); }
-    [data-nav=menu] .nav-icon { height: 48px; font-size: 1rem; }
-    [data-nav=menu] .nav-icon .badge { margin-left: auto; }
+    .detail { gap: 2rem; }
 }
 
 @media (max-width: 767.98px) {
+    /* 右上角要放帳號，logo 不展開 */
+    .brand.is-open { width: 56px; }
+    .brand-chars { display: none; }
+
     .book-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.25rem 1rem; }
     .book-card h3 { font-size: 1.125rem; }
     .cover { height: 210px; margin-bottom: 2.75rem; }
-    /* 右上角要放帳號，logo 不展開 */
-    [data-nav=bottom] .brand.is-open { width: 56px; }
-    [data-nav=bottom] .brand-chars { display: none; }
-    .cover:not(.cover-large) .book3d img { max-height: 190px; }
+    .book3d img { max-height: 190px; }
     .btn.add-to-cart { width: min(168px, 100%); }
     .search-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; }
     .search-bar .form-select { border-left: 0; }
     .search-bar .form-select:nth-of-type(even) { border-left: 1px solid var(--line); }
+
+    /* 首頁開場和熱門推薦：上下排列 */
+    .intro { padding-inline: 1.25rem; }
+    .intro h1 { font-size: clamp(2.5rem, 12.5vw, 4rem); }
+    .popular > h2 { font-size: 2.25rem; }
+    .popular-card, .popular-card:nth-child(even) { flex-direction: column; justify-content: center; align-items: stretch; gap: 1.5rem; }
+    .book-stage { flex: none; height: 38vh; }
+    .popular-card h3 { font-size: 1.75rem; }
+
+    /* 詳細頁：封面在上，資料在下 */
+    .detail { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .detail h1 { font-size: 2rem; }
+    .detail dl > div { grid-template-columns: 5.5rem minmax(0, 1fr); }
+    .cover-large { height: 340px; }
+    .cover-large .book3d img { max-height: 310px; }
+
+    .auth { justify-content: center; padding: 6rem .75rem 2rem; }
+    .auth-card, .form-panel { padding: 1.5rem 1.25rem; }
 }
 
 /* 換頁時舊頁往中心縮、新頁從中心展開（支援的瀏覽器才有） */
