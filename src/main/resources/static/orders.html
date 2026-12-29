@@ -332,7 +332,7 @@
         document.getElementById('chatForm').hidden = true;
         document.getElementById('chatClosed').hidden = true;
         chatInput.value = readDraft(order.id);
-        chatInput.disabled = false;
+        chatInput.readOnly = false;
         updateChatInput();
         chatModal.show();
         pollChat();
@@ -402,6 +402,10 @@
         updateChatInput();
     });
 
+    // 點「送出」時讓焦點留在輸入框。iPhone 的 Safari 在鍵盤開著時，焦點離開再回來會把畫面捲回最上方，
+    // 輸入框和送出鍵就被鍵盤遮住（T34）
+    document.getElementById('chatSend').addEventListener('mousedown', e => e.preventDefault());
+
     document.getElementById('chatForm').addEventListener('submit', async function (e) {
         e.preventDefault();
         const current = chat;
@@ -410,7 +414,7 @@
         const errorBox = document.getElementById('chatError');
         errorBox.textContent = '';
         current.sending = true;
-        chatInput.disabled = true;
+        chatInput.readOnly = true; // 不用 disabled，因為 disabled 會讓輸入框失去焦點（T34）
         updateChatInput();
         let failure = null;
         try {
@@ -427,7 +431,7 @@
         } else {
             chatInput.value = '';
         }
-        chatInput.disabled = false;
+        chatInput.readOnly = false;
         updateChatInput();
         chatInput.focus();
         pollChat();
