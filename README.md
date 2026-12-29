@@ -78,7 +78,7 @@ GitHub Actions 的數字比本機多，是因為它有 replica set，會執行 T
 4. GitHub Actions 自動執行全部測試。
 5. 測試通過、組長同意後才合併。
 
-目前用這個流程合併了 3 個 PR，見「期末報告後的修改」。這 3 個 PR 都由組長開啟和合併，沒有其他組員在 GitHub 上審核。
+目前用這個流程開了 4 個 PR，見「期末報告後的修改」。這 4 個 PR 都由組長開啟和合併，沒有其他組員在 GitHub 上審核。
 
 ## AI 協作方式
 
@@ -190,7 +190,7 @@ AI 寫的測試全部通過，只代表程式和測試一致，所以另外做�
 | T31 | 老師把瀏覽器視窗縮窄，書籍列表沒有跟著調整，建議改善手機版面 | 9 個頁面依寬度調整：書籍列表一排 4、3 或 2 本，手機改用底部導覽列。用 Chrome 模擬 360px 到 1920px，都不用左右滑動 | [PR 2](https://github.com/leahcimm/SecondHandBook/pull/2) |
 | T32 | 賣家修改書籍時，書已經在別人的購物車裡，買家會不會知道？ | 打開購物車時逐項列出「舊 → 新」，買家確認後才能送出；送出時後端再檢查一次書的版本 | [PR 3](https://github.com/leahcimm/SecondHandBook/pull/3) |
 | T34 | 補測 T31 時自己發現：手機送出訊息後，輸入框被鍵盤遮住 | 送出後輸入框和送出按鈕留在鍵盤上方 | [PR 4](https://github.com/leahcimm/SecondHandBook/pull/4) |
-| T33 | 完整呈現 AI 協作與拆工單的做法；補充品質提升措施和版本控制的說明 | 更新這份 README 和三份文件，公開一張工作單實例 | — |
+| T33 | 完整呈現 AI 協作與拆工單的做法；補充品質提升措施和版本控制的說明 | 更新這份 README 和三份文件，公開一張工作單實例 | [PR 5](https://github.com/leahcimm/SecondHandBook/pull/5) |
 
 ## 已知限制
 
