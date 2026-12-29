@@ -91,6 +91,29 @@ function navIcon(href, label, icon, { id = '', badge = '', hash = '' } = {}) {
         <i class="fas ${icon}" aria-hidden="true"></i><span class="nav-label"><span>${label}</span></span>${badge ? `<span class="badge count" id="${badge}"></span>` : ''}</a>`;
 }
 
+// T31 示範：窄螢幕導覽列的兩種做法，網址加 ?nav=menu 或 ?nav=bottom 切換（記在這個分頁）。Michael 選定後只留一種，刪掉這段
+const NAV_DEMO = (() => {
+    const asked = new URLSearchParams(window.location.search).get('nav');
+    try {
+        if (asked) sessionStorage.setItem('navDemo', asked);
+        return sessionStorage.getItem('navDemo') === 'menu' ? 'menu' : 'bottom';
+    } catch (e) {
+        return asked === 'menu' ? 'menu' : 'bottom';
+    }
+})();
+
+// 收合選單：窄螢幕時 .nav-links 變成按「選單」才出現的浮層；變寬時恢復成一般的導覽列
+function setupNavMenu(nav) {
+    const links = nav.querySelector('.nav-links');
+    links.id = 'navMenu';
+    links.insertAdjacentHTML('beforebegin', `<button class="nav-menu-button" type="button" popovertarget="navMenu" aria-controls="navMenu">
+        <i class="fas fa-bars" aria-hidden="true"></i>選單</button>`);
+    const narrow = matchMedia('(max-width: 991.98px)');
+    const sync = () => narrow.matches ? links.setAttribute('popover', 'auto') : links.removeAttribute('popover');
+    narrow.addEventListener('change', sync);
+    sync();
+}
+
 // 小船 logo：指過去時船往右駛，「海大二手書」在船經過的地方從水線下升起；離開時倒回去（動作在 site.css）
 function setupBrand(brand) {
     const toggle = open => brand.classList.toggle('is-open', open);
@@ -152,9 +175,10 @@ document.addEventListener('animationiteration', e => {
     if (e.animationName === 'push-cart' && !e.target.matches(':hover, :focus-visible')) e.target.classList.remove('is-pushing');
 });
 
-// 加入購物車時，封面飛進右上角的購物車
+// 加入購物車時，封面飛進導覽列的購物車；購物車收在選單裡時，飛進「選單」按鈕
 function flyToCart(image) {
-    const cart = document.getElementById('cartCount')?.closest('.nav-icon');
+    const link = document.getElementById('cartCount')?.closest('.nav-icon');
+    const cart = link?.getClientRects().length ? link : document.querySelector('.nav-menu-button');
     if (!image || !cart || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const from = image.getBoundingClientRect(), to = cart.getBoundingClientRect();
     const cover = document.createElement('img');
@@ -187,6 +211,8 @@ async function renderNavbar() {
                 <span class="user-area" id="userArea"></span>
             </div>
         </div>`;
+    document.documentElement.dataset.nav = NAV_DEMO;
+    if (NAV_DEMO === 'menu') setupNavMenu(nav);
     setupBrand(nav.querySelector('.brand'));
     renderFooter();
     updateCartCount();
