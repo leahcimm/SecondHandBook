@@ -84,6 +84,7 @@ const BRAND_MARK = `<svg viewBox="0 0 28 30" aria-hidden="true">
     <path class="hull" d="M1 24h26q-2 5-6 5H7q-4 0-6-5Z" fill="currentColor"/></svg>`;
 
 // 導覽列的圖示：平常只有圖示，滑鼠指過去、用鍵盤選到時展開文字；目前這一頁有底色
+// 窄螢幕和觸控裝置改成底部導覽列，文字一直顯示（T31，樣式在 site.css）
 function navIcon(href, label, icon, { id = '', badge = '', hash = '' } = {}) {
     const page = window.location.pathname.split('/').pop() || 'index.html';
     const current = page === href.split('?')[0] ? ' aria-current="page"' : '';
@@ -152,7 +153,7 @@ document.addEventListener('animationiteration', e => {
     if (e.animationName === 'push-cart' && !e.target.matches(':hover, :focus-visible')) e.target.classList.remove('is-pushing');
 });
 
-// 加入購物車時，封面飛進右上角的購物車
+// 加入購物車時，封面飛進導覽列的購物車
 function flyToCart(image) {
     const cart = document.getElementById('cartCount')?.closest('.nav-icon');
     if (!image || !cart || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
